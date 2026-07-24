@@ -223,6 +223,8 @@
     <string name="directory_students">Etudiants</string>
     <string name="directory_teacher">Intervenant</string>
     <string name="directory_teachers">Intervenants</string>
+    <string name="directory_all_groups">Toutes les classes</string>
+    <string name="directory_class">Classe</string>
 
     <string name="events_title">Événements</string>
     <string name="events_empty_title">Aucun événement</string>

@@ -10,6 +10,7 @@ import com.elg.studly.adapters.secondary.api.mimeTypeToFileExtension
 import com.elg.studly.adapters.secondary.api.toAbsences
 import com.elg.studly.adapters.secondary.api.toAgendaEvents
 import com.elg.studly.adapters.secondary.api.toClassIds
+import com.elg.studly.adapters.secondary.api.toClassInfos
 import com.elg.studly.adapters.secondary.api.toCourseSyllabus
 import com.elg.studly.adapters.secondary.api.toCourses
 import com.elg.studly.adapters.secondary.api.toDirectoryPeople
@@ -247,7 +248,7 @@ class OfflineFirstStudentDataRepository @Inject constructor(
                     } else {
                         null
                     }
-                    val directoryDeferred = if (needDirectory) async { fetchDirectory(finalSyncYears) } else null
+                    val directoryDeferred = if (needDirectory) async { fetchDirectory(years) } else null
                     val newsDeferred = if (needNews) async { fetchNews() } else null
                     val eventsDeferred = if (needEvents) async { fetchEvents() } else null
 
@@ -792,14 +793,18 @@ class OfflineFirstStudentDataRepository @Inject constructor(
 
     private suspend fun directoryPeople(year: String): List<DirectoryPerson> {
         val teachers = api.teachers(year)?.toDirectoryPeople(DirectoryRole.Teacher, year).orEmpty()
-        val students = runCatching { api.students(year)?.toDirectoryPeople(DirectoryRole.Student, year).orEmpty() }.getOrDefault(emptyList())
-        val classStudents = api.classes(year)?.toClassIds().orEmpty()
-            .flatMap { classId ->
-                runCatching { api.classStudents(classId)?.toDirectoryPeople(DirectoryRole.Student, year).orEmpty() }
-                    .recoverCatching { api.classStudents(classId, year)?.toDirectoryPeople(DirectoryRole.Student, year).orEmpty() }
-                    .getOrDefault(emptyList())
+        val classInfos = api.classes(year)?.toClassInfos().orEmpty()
+        val classStudents = classInfos.flatMap { classInfo ->
+            val people = runCatching { api.classStudents(classInfo.id)?.toDirectoryPeople(DirectoryRole.Student, year).orEmpty() }
+                .recoverCatching { api.classStudents(classInfo.id, year)?.toDirectoryPeople(DirectoryRole.Student, year).orEmpty() }
+                .getOrDefault(emptyList())
+            people.map { person ->
+                if (person.groupName.isNullOrBlank() && !classInfo.name.isNullOrBlank()) {
+                    person.copy(groupName = classInfo.name)
+                } else person
             }
-        return (teachers + students + classStudents).distinctBy { it.id }
+        }
+        return (teachers + classStudents).distinctBy { it.id }
     }
 
     internal fun List<Project>.mergeProjects(): List<Project> {

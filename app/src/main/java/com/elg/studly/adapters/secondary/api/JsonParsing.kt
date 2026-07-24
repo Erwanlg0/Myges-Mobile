@@ -608,23 +608,44 @@ fun JsonElement.toDirectoryPeople(role: DirectoryRole, year: String? = null): Li
     return arrayOrNested("students", "teachers", "items", "data").map { element ->
         val root = element.objectOrData()
         val rawId = root.text("id", "uid", "puid", "student_id", "studentId", "teacher_id") ?: stableId(root)
+        val groupCode = root.text("groupName", "className", "code")
+        val groupLabel = root.text("promotion", "student_group_name", "label")
+        val groupName = listOfNotNull(groupCode, groupLabel)
+            .filter { it.isNotBlank() }
+            .distinct()
+            .joinToString(" ")
+            .ifBlank { null }
         DirectoryPerson(
             id = "${role.name}:$year:$rawId",
             displayName = root.directoryDisplayName() ?: rawId,
             email = root.text("email", "mail"),
             role = role,
             year = root.text("year", "academicYear") ?: year,
-            groupName = root.text("groupName", "className", "promotion", "student_group_name"),
+            groupName = groupName,
             avatarUrl = root.text("avatarUrl", "avatar", "picture", "photo") ?: root.namedLinkHref("photo")
         )
     }
 }
 
-fun JsonElement.toClassIds(): List<String> {
+data class ClassInfo(val id: String, val name: String?)
+
+fun JsonElement.toClassInfos(): List<ClassInfo> {
     return arrayOrNested("classes", "items", "data").mapNotNull { element ->
         val root = element.objectOrData()
-        root.text("puid", "id", "class_id") ?: root.linkHref("self")?.substringAfterLast('/')
-    }.distinct()
+        val id = root.text("puid", "id", "class_id") ?: root.linkHref("self")?.substringAfterLast('/')
+        val code = root.text("code", "name", "className")
+        val label = root.text("label", "promotion", "title", "name")
+        val fullName = listOfNotNull(code, label)
+            .filter { it.isNotBlank() }
+            .distinct()
+            .joinToString(" ")
+            .ifBlank { null }
+        if (id != null) ClassInfo(id, fullName) else null
+    }.distinctBy { it.id }
+}
+
+fun JsonElement.toClassIds(): List<String> {
+    return toClassInfos().map { it.id }
 }
 
 fun JsonElement.toNews(): List<NewsItem> {

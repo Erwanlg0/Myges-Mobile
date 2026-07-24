@@ -1688,12 +1688,23 @@ fun PracticalsScreen(viewModel: StudentViewModel) {
 fun DirectoryScreen(viewModel: StudentViewModel) {
     val state by viewModel.directory.collectAsStateWithLifecycle()
     val years = remember(state.data) { state.data.mapNotNull { it.year }.distinct().sortedDescending() }
-    var selectedYear by remember(state.data, years) { mutableStateOf(years.firstOrNull()) }
+    var selectedYear by remember(state.data, years) { mutableStateOf<String?>(years.firstOrNull()) }
     var selectedRole by remember(state.data) { mutableStateOf<DirectoryRole?>(null) }
-    val filteredPeople = remember(state.data, selectedYear, selectedRole) {
+    val groups = remember(state.data, selectedYear) {
+        state.data
+            .filter { person -> selectedYear == null || person.year == selectedYear }
+            .mapNotNull { it.groupName }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
+    }
+    var selectedGroup by remember(state.data, selectedYear) { mutableStateOf<String?>(null) }
+
+    val filteredPeople = remember(state.data, selectedYear, selectedRole, selectedGroup) {
         state.data.filter { person ->
             (selectedYear == null || person.year == selectedYear) &&
-                (selectedRole == null || person.role == selectedRole)
+                (selectedRole == null || person.role == selectedRole) &&
+                (selectedGroup == null || person.groupName == selectedGroup)
         }
     }
     FeatureStateContent(
@@ -1706,10 +1717,16 @@ fun DirectoryScreen(viewModel: StudentViewModel) {
         item {
             DirectoryFilterRow(
                 years = years,
+                groups = groups,
                 selectedYear = selectedYear,
                 selectedRole = selectedRole,
-                onYearSelected = { selectedYear = it },
-                onRoleSelected = { selectedRole = it }
+                selectedGroup = selectedGroup,
+                onYearSelected = {
+                    selectedYear = it
+                    selectedGroup = null
+                },
+                onRoleSelected = { selectedRole = it },
+                onGroupSelected = { selectedGroup = it }
             )
         }
         items(filteredPeople, key = { it.id }) { person -> DirectoryPersonCard(person) }
@@ -1744,12 +1761,42 @@ private fun YearFilterRow(
 }
 
 @Composable
+private fun GroupFilterRow(
+    groups: List<String>,
+    selectedGroup: String?,
+    onGroupSelected: (String?) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        FilterChip(
+            selected = selectedGroup == null,
+            onClick = { onGroupSelected(null) },
+            label = { Text(stringResource(R.string.directory_all_groups)) }
+        )
+        groups.forEach { group ->
+            FilterChip(
+                selected = selectedGroup == group,
+                onClick = { onGroupSelected(group) },
+                label = { Text(group) }
+            )
+        }
+    }
+}
+
+@Composable
 private fun DirectoryFilterRow(
     years: List<String>,
+    groups: List<String>,
     selectedYear: String?,
     selectedRole: DirectoryRole?,
+    selectedGroup: String?,
     onYearSelected: (String?) -> Unit,
-    onRoleSelected: (DirectoryRole?) -> Unit
+    onRoleSelected: (DirectoryRole?) -> Unit,
+    onGroupSelected: (String?) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
@@ -1774,11 +1821,18 @@ private fun DirectoryFilterRow(
                 label = { Text(stringResource(R.string.directory_teachers)) }
             )
         }
-        if (years.size > 1) {
+        if (years.isNotEmpty()) {
             YearFilterRow(
                 years = years,
                 selectedYear = selectedYear,
                 onYearSelected = onYearSelected
+            )
+        }
+        if (groups.isNotEmpty()) {
+            GroupFilterRow(
+                groups = groups,
+                selectedGroup = selectedGroup,
+                onGroupSelected = onGroupSelected
             )
         }
     }
@@ -1814,7 +1868,7 @@ private fun DirectoryPersonCard(person: DirectoryPerson) {
         }
         LabelValue(R.string.profile_email, person.email.orEmpty())
         LabelValue(R.string.profile_year, person.year.orEmpty())
-        LabelValue(R.string.projects_group, person.groupName.orEmpty())
+        LabelValue(R.string.directory_class, person.groupName.orEmpty())
     }
 }
 

@@ -410,6 +410,21 @@ class OfflineFirstStudentDataRepositoryTest {
     }
 
     @Test
+    fun directoryPopulatesGroupNameFromClassNameWhenMissing() = runTest {
+        val api = RepositoryApi().apply {
+            classesJson = """{"result":[{"puid":"class-1","name":"3AL1"}]}"""
+            classStudentsJson = """{"result":[{"student_id":"s2","firstname":"Grace","name":"Hopper"}]}"""
+        }
+        val dao = RepositoryDao()
+        val repository = repository(createTempDir(), api, dao, RepositoryNotificationScheduler())
+
+        repository.syncAll(force = true, features = setOf(SyncFeature.Directory))
+
+        val person = dao.directoryState.value.first { it.id.endsWith("s2") }
+        assertEquals("3AL1", person.groupName)
+    }
+
+    @Test
     fun toRepositoryExceptionParsesHttpErrorBodies() {
         val repository = repository(createTempDir(), RepositoryApi(), RepositoryDao(), RepositoryNotificationScheduler())
         fun httpError(code: Int, body: String) =
