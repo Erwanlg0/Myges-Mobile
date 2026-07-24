@@ -1694,17 +1694,18 @@ fun DirectoryScreen(viewModel: StudentViewModel) {
         state.data
             .filter { person -> selectedYear == null || person.year == selectedYear }
             .mapNotNull { it.groupName }
+            .flatMap { it.split(" / ") }
             .filter { it.isNotBlank() }
             .distinct()
             .sorted()
     }
-    var selectedGroup by remember(state.data, selectedYear) { mutableStateOf<String?>(null) }
+    var selectedGroup by remember(state.data, selectedYear, groups) { mutableStateOf<String?>(groups.firstOrNull { it != "Toute la promo" } ?: groups.firstOrNull()) }
 
     val filteredPeople = remember(state.data, selectedYear, selectedRole, selectedGroup) {
         state.data.filter { person ->
             (selectedYear == null || person.year == selectedYear) &&
                 (selectedRole == null || person.role == selectedRole) &&
-                (selectedGroup == null || person.groupName == selectedGroup)
+                (selectedGroup == null || person.groupName?.split(" / ")?.contains(selectedGroup) == true)
         }
     }
     FeatureStateContent(
