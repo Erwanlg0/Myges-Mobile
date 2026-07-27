@@ -839,15 +839,23 @@ fun GradesScreen(
             (selectedYear == null || grade.academicYearLabel() == selectedYear) &&
                 (selectedSemester == null || grade.semesterLabel() == selectedSemester)
         }
-        (if (simulationMode) filtered.withSimulatedValues(simulatedValues) else filtered)
-            .withRecomputedMainGrades(if (simulationMode) simulatedValues.keys else emptySet(), simulatedValues, extraCcCounts)
+        if (simulationMode) {
+            filtered.withSimulatedValues(simulatedValues)
+                .withRecomputedMainGrades(simulatedValues.keys, simulatedValues, extraCcCounts)
+        } else {
+            filtered
+        }
     }
     val mainGrades = remember(displayedGrades) { displayedGrades.mainGrades() }
     
     val blockMainGrades = remember(gradesList, selectedYear, simulationMode, simulatedValues, extraCcCounts) {
         val yearGrades = gradesList.filter { selectedYear == null || it.academicYearLabel() == selectedYear }
-        val yearDisplayed = (if (simulationMode) yearGrades.withSimulatedValues(simulatedValues) else yearGrades)
-            .withRecomputedMainGrades(if (simulationMode) simulatedValues.keys else emptySet(), simulatedValues, extraCcCounts)
+        val yearDisplayed = if (simulationMode) {
+            yearGrades.withSimulatedValues(simulatedValues)
+                .withRecomputedMainGrades(simulatedValues.keys, simulatedValues, extraCcCounts)
+        } else {
+            yearGrades
+        }
         yearDisplayed.mainGrades()
     }
 
@@ -895,6 +903,7 @@ fun GradesScreen(
             simulationMode = simulationMode,
             resetVersion = simulationResetVersion,
             extraCcCount = extraCount,
+            simulatedValues = simulatedValues,
             onAddCc = {
                 val newCount = extraCount + 1
                 val updatedCounts = extraCcCounts + (courseId to newCount)
@@ -1694,18 +1703,17 @@ fun DirectoryScreen(viewModel: StudentViewModel) {
         state.data
             .filter { person -> selectedYear == null || person.year == selectedYear }
             .mapNotNull { it.groupName }
-            .flatMap { it.split(" / ") }
             .filter { it.isNotBlank() }
             .distinct()
             .sorted()
     }
-    var selectedGroup by remember(state.data, selectedYear, groups) { mutableStateOf<String?>(groups.firstOrNull { it != "Toute la promo" } ?: groups.firstOrNull()) }
+    var selectedGroup by remember(state.data, selectedYear, groups) { mutableStateOf<String?>(groups.firstOrNull()) }
 
     val filteredPeople = remember(state.data, selectedYear, selectedRole, selectedGroup) {
         state.data.filter { person ->
             (selectedYear == null || person.year == selectedYear) &&
                 (selectedRole == null || person.role == selectedRole) &&
-                (selectedGroup == null || person.groupName?.split(" / ")?.contains(selectedGroup) == true)
+                (selectedGroup == null || person.groupName == selectedGroup)
         }
     }
     FeatureStateContent(
@@ -3345,6 +3353,7 @@ private fun GradeDetailsDialog(
     simulationMode: Boolean,
     resetVersion: Int,
     extraCcCount: Int = 0,
+    simulatedValues: Map<String, Double> = emptyMap(),
     onAddCc: () -> Unit = {},
     onDeleteCc: (String) -> Unit = {},
     onValueChange: (String, Double?) -> Unit,
@@ -3363,7 +3372,7 @@ private fun GradeDetailsDialog(
             id = simCcId,
             courseName = grade.courseName,
             subject = "CC ${existingCcList.size + i + 1}",
-            value = null,
+            value = existing?.value ?: simulatedValues[simCcId],
             scale = grade.scale ?: 20.0,
             coefficient = 1.0,
             average = null,
@@ -3379,7 +3388,7 @@ private fun GradeDetailsDialog(
         id = "$mainGradeId-exam",
         courseName = grade.courseName,
         subject = stringResource(R.string.grades_exam_title),
-        value = null,
+        value = existingExam?.value ?: simulatedValues["$mainGradeId-exam"] ?: if (existingCcList.isEmpty()) grade.value else null,
         scale = grade.scale ?: 20.0,
         coefficient = 1.0,
         average = null,

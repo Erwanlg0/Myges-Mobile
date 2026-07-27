@@ -804,7 +804,9 @@ class OfflineFirstStudentDataRepository @Inject constructor(
                 } else person
             }
         }
-        return (teachers + classStudents).distinctBy { it.id }
+        val students = runCatching { api.students(year)?.toDirectoryPeople(DirectoryRole.Student, year).orEmpty() }
+            .getOrDefault(emptyList())
+        return (teachers + classStudents + students).distinctBy { it.id }
     }
 
     internal fun List<Project>.mergeProjects(): List<Project> {
