@@ -210,6 +210,10 @@ class OfflineFirstStudentDataRepositoryTest {
         assertEquals(listOf("{\"message\":\"Hello\"}"), api.sentMessages)
         assertEquals(false, dao.projectGroupState.value.first { it.id == "group" }.isMine)
 
+        api.groupResponse = Response.error(500, "{\"message\":\"unavailable\"}".toResponseBody())
+        val messageFailure = runCatching { repository.sendProjectMessage("group", "Hello again") }.exceptionOrNull() as AppException
+        assertEquals(AppError.Remote(500, "unavailable"), messageFailure.error)
+
         api.groupResponse = Response.error(401, "denied".toResponseBody())
         val failure = runCatching { repository.joinGroup("course", "project", "group") }.exceptionOrNull() as AppException
         assertEquals(AppError.Unauthorized, failure.error)

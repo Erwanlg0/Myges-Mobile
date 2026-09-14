@@ -524,7 +524,7 @@ class OfflineFirstStudentDataRepository @Inject constructor(
             } catch (throwable: Throwable) {
                 throw throwable.toRepositoryException()
             }
-            if (!response.isSuccessful && response.code() != 500) {
+            if (!response.isSuccessful) {
                 throw HttpException(response).toRepositoryException()
             }
         }
