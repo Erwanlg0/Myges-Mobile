@@ -228,12 +228,6 @@ class OfflineFirstStudentDataRepository @Inject constructor(
                 val updatedProfile = profileAndYears?.profile
                 val years = profileAndYears?.years.orEmpty()
 
-                val today = LocalDate.now(ZoneOffset.UTC)
-                val currentAcademicYearStart = (if (today.monthValue >= 9) today.year else today.year - 1).toString()
-                
-                val isFirstSync = settingsRepository.settings.first().lastSyncAt == null
-                val finalSyncYears = if (force || isFirstSync) years else years.filter { it >= currentAcademicYearStart }.ifEmpty { years }
-
                 val nextProjectStepProjects = if (academicDue) {
                     runCatching { api.nextProjectSteps()?.toNextProjectStepProjects().orEmpty() }.getOrDefault(emptyList())
                 } else {
@@ -244,7 +238,7 @@ class OfflineFirstStudentDataRepository @Inject constructor(
                     val agendaDeferred = if (needAgenda) async { fetchAgendaEvents() } else null
                     val gradesDeferred = if (needGrades) async { fetchGrades(years) } else null
                     val academicDeferred = if (academicDue) {
-                        async { fetchAcademicData(finalSyncYears, updatedProfile!!.id, nextProjectStepProjects, needDocuments) }
+                        async { fetchAcademicData(years, updatedProfile!!.id, nextProjectStepProjects, needDocuments) }
                     } else {
                         null
                     }

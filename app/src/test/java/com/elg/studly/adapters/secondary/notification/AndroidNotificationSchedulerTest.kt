@@ -9,10 +9,44 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AndroidNotificationSchedulerTest {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun reminderSchedulingWaitsForCancellationAndReportsItsFailure() = runTest {
+        val context = mockk<Context>()
+        val workManager = mockk<WorkManager>(relaxed = true)
+        val pendingResult = SettableFuture.create<Operation.State.SUCCESS>()
+        val operation = mockk<Operation> { every { result } returns pendingResult }
+        mockkObject(WorkManager)
+        every { WorkManager.getInstance(context) } returns workManager
+        every { workManager.cancelAllWorkByTag(any()) } returns operation
+
+        try {
+            val scheduling = async {
+                runCatching { AndroidNotificationScheduler(context).scheduleReminders(emptyList(), 0, 0) }
+            }
+            runCurrent()
+            assertFalse(scheduling.isCompleted)
+
+            val failure = IllegalStateException("work storage unavailable")
+            pendingResult.setException(failure)
+
+            val actual = scheduling.await().exceptionOrNull()
+            assertEquals(failure.javaClass, actual?.javaClass)
+            assertEquals(failure.message, actual?.message)
+        } finally {
+            unmockkObject(WorkManager)
+        }
+    }
+
     @Test
     fun cancelStudentSyncCancelsPeriodicImmediateAndReminderWork() = runTest {
         val context = mockk<Context>()

@@ -34,6 +34,7 @@ import com.elg.studly.domain.model.SyncFeature
 import com.elg.studly.domain.model.UserSettings
 import android.net.Uri
 import androidx.core.content.FileProvider
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -66,6 +67,9 @@ import java.io.File
 import java.io.IOException
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
+import java.time.Year
+import java.time.ZoneOffset
 
 class OfflineFirstStudentDataRepositoryTest {
     @Test
@@ -114,7 +118,13 @@ class OfflineFirstStudentDataRepositoryTest {
             documentState.value = listOf(documentEntity("old-document"))
         }
         val notifications = RepositoryNotificationScheduler()
-        val repository = repository(createTempDir(), RepositoryApi(), dao, notifications)
+        val today = LocalDate.now(ZoneOffset.UTC)
+        val api = RepositoryApi().apply {
+            academicYear = today.year.toString()
+            gradeDate = today.toString()
+            absenceDate = today.toString()
+        }
+        val repository = repository(createTempDir(), api, dao, notifications)
 
         repository.syncAll()
 
@@ -122,7 +132,7 @@ class OfflineFirstStudentDataRepositoryTest {
         assertEquals(listOf("grade-1"), notifications.grades)
         assertEquals(listOf("absence-1"), notifications.absences)
         assertEquals(listOf("project-1"), notifications.projects)
-        assertEquals(setOf("annual:2026:annual-doc-1", "course:course-1:course-doc-1", "project:project-1:file:project-doc-1", "syllabus-course-1"), notifications.documents.toSet())
+        assertEquals(setOf("annual:${today.year}:annual-doc-1", "course:course-1:course-doc-1", "project:project-1:file:project-doc-1", "syllabus-course-1"), notifications.documents.toSet())
     }
 
     @Test
@@ -287,6 +297,52 @@ class OfflineFirstStudentDataRepositoryTest {
 
         repository.syncAll(force = true)
         assertEquals("student-1", dao.profileState.value?.id)
+    }
+
+    @Test
+    fun automaticSyncKeepsSnapshotsFromPreviousAcademicYears() = runTest {
+        val currentYear = Year.now().value.toString()
+        val previousYear = (currentYear.toInt() - 2).toString()
+        val years = setOf(currentYear, previousYear)
+        val api = object : MyGesApiService by RepositoryApi() {
+            override suspend fun profile() = jsonElement("""{"result":{"id":"student-1","academicYear":"$currentYear"}}""")
+            override suspend fun years() = jsonElement("""{"result":["$currentYear","$previousYear"]}""")
+            override suspend fun trimesterYears() = jsonElement("""{"result":[]}""")
+            override suspend fun nextProjectSteps() = jsonElement("""{"result":[]}""")
+            override suspend fun courses(year: String) = jsonElement(
+                """{"result":[{"id":"course-$year","name":"Course $year","year":"$year"}]}"""
+            )
+            override suspend fun projects(year: String) = jsonElement(
+                """{"result":[{"id":"project-$year","name":"Project $year","steps":[{"id":"step-$year","title":"Submit"}]}]}"""
+            )
+            override suspend fun practicals(year: String) = jsonElement(
+                """{"result":[{"id":"practical-$year","name":"Lab $year"}]}"""
+            )
+            override suspend fun annualDocuments(year: String) = jsonElement(
+                """{"result":[{"id":"document-$year","title":"Certificate $year","year":"$year"}]}"""
+            )
+        }
+        val dao = spyk(RepositoryDao())
+        val settings = RepositorySettingsRepository()
+        val repository = repository(createTempDir(), api, dao, RepositoryNotificationScheduler(), settings)
+        val features = setOf(SyncFeature.Projects, SyncFeature.Documents)
+
+        repository.syncAll(force = true, features = features)
+        settings.settings.value = settings.settings.value.copy(lastSyncAt = Instant.now())
+        repository.syncAll(features = features)
+
+        coVerify(exactly = 2) {
+            dao.syncCourses(match { courses -> courses.map { it.id }.toSet() == years.map { "course-$it" }.toSet() })
+            dao.syncProjectsAndPracticals(
+                match { projects -> projects.map { it.id }.toSet() == years.map { "project-$it" }.toSet() },
+                any(),
+                match { steps -> steps.map { it.id }.toSet() == years.map { "step-$it" }.toSet() },
+                match { practicals -> practicals.map { it.id }.toSet() == years.map { "practical-$it" }.toSet() }
+            )
+            dao.syncDocuments(match { documents ->
+                documents.map { it.id }.containsAll(years.map { "annual:$it:document-$it" })
+            })
+        }
     }
 
     @Test
@@ -579,7 +635,7 @@ class OfflineFirstStudentDataRepositoryTest {
 
     private fun repository(
         cacheDir: File,
-        api: RepositoryApi,
+        api: MyGesApiService,
         dao: RepositoryDao,
         notificationScheduler: RepositoryNotificationScheduler,
         settings: RepositorySettingsRepository = RepositorySettingsRepository()
@@ -599,6 +655,9 @@ class OfflineFirstStudentDataRepositoryTest {
 }
 
 private class RepositoryApi : MyGesApiService {
+    var academicYear = "2026"
+    var gradeDate = "2026-06-10"
+    var absenceDate = "2026-06-11"
     val courseFileRequests = mutableListOf<String>()
     var profileFailure: Throwable? = null
     var coursesFailure: Throwable? = null
@@ -624,7 +683,7 @@ private class RepositoryApi : MyGesApiService {
     override suspend fun profile(): JsonElement {
         profileFailure?.let { throw it }
         return jsonElement(
-            """{"result":{"id":"student-1","displayName":"Student One","email":"student@example.com","academicYear":"2026"}}"""
+            """{"result":{"id":"student-1","displayName":"Student One","email":"student@example.com","academicYear":"$academicYear"}}"""
         )
     }
 
@@ -632,10 +691,10 @@ private class RepositoryApi : MyGesApiService {
         """{"result":{"type":"skolae_app_version","label":"Minimum app version","value":"3.5.0"}}"""
     )
 
-    override suspend fun years(): JsonElement = jsonElement("""{"result":["2026"]}""")
+    override suspend fun years(): JsonElement = jsonElement("""{"result":["$academicYear"]}""")
 
     override suspend fun trimesterYears(): JsonElement = jsonElement(
-        """{"result":[{"tri_describe":"Semestre 1","tri_id":21,"tri_name":"S1","year":2026}]}"""
+        """{"result":[{"tri_describe":"Semestre 1","tri_id":21,"tri_name":"S1","year":$academicYear}]}"""
     )
 
     override suspend fun agenda(start: Long?, end: Long?): JsonElement {
@@ -650,7 +709,7 @@ private class RepositoryApi : MyGesApiService {
     override suspend fun courses(year: String): JsonElement {
         coursesFailure?.let { throw it }
         return jsonElement(
-            """{"result":[{"id":"course-1","name":"Algorithms","teacher":"Teacher","year":"2026","has_documents":true}]}"""
+            """{"result":[{"id":"course-1","name":"Algorithms","teacher":"Teacher","year":"$academicYear","has_documents":true}]}"""
         )
     }
 
@@ -686,19 +745,19 @@ private class RepositoryApi : MyGesApiService {
     override suspend fun grades(year: String): JsonElement {
         gradesFailure?.let { throw it }
         return jsonElement(
-            """{"result":[{"id":"grade-1","courseName":"Algorithms","subject":"Exam","value":15.5,"scale":20,"date":"2026-06-10"}]}"""
+            """{"result":[{"id":"grade-1","courseName":"Algorithms","subject":"Exam","value":15.5,"scale":20,"date":"$gradeDate"}]}"""
         )
     }
 
     override suspend fun absences(year: String): JsonElement {
         absencesFailure?.let { throw it }
         return jsonElement(
-            """{"result":[{"id":"absence-1","courseName":"Algorithms","start":"2026-06-11T08:00:00Z","end":"2026-06-11T10:00:00Z","justified":false,"status":"pending"}]}"""
+            """{"result":[{"id":"absence-1","courseName":"Algorithms","start":"${absenceDate}T08:00:00Z","end":"${absenceDate}T10:00:00Z","justified":false,"status":"pending"}]}"""
         )
     }
 
     override suspend fun annualDocuments(year: String): JsonElement = jsonElement(
-        """{"result":[{"id":"$annualDocumentRemoteId","title":"Certificate","fileName":"certificate.pdf","extension":"pdf","year":"2026","updatedAt":"2026-06-01T12:00:00Z"}]}"""
+        """{"result":[{"id":"$annualDocumentRemoteId","title":"Certificate","fileName":"certificate.pdf","extension":"pdf","year":"$academicYear","updatedAt":"2026-06-01T12:00:00Z"}]}"""
     )
 
     override suspend fun annualDocument(id: String): JsonElement = jsonElement("""{"result":{}}""")

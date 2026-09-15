@@ -6,11 +6,14 @@ import com.elg.studly.application.ports.SessionRepository
 import com.elg.studly.application.ports.SettingsRepository
 import com.elg.studly.application.ports.StudentDataRepository
 import com.elg.studly.domain.model.AgendaEvent
+import com.elg.studly.domain.model.AppError
+import com.elg.studly.domain.model.AppException
 import com.elg.studly.domain.model.Practical
 import com.elg.studly.domain.model.Project
 import com.elg.studly.domain.model.ReminderKind
 import com.elg.studly.domain.model.ReminderTarget
 import com.elg.studly.domain.model.SyncFeature
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import java.time.Instant
 import javax.inject.Inject
@@ -54,10 +57,15 @@ class RefreshStudentDataUseCase @Inject constructor(
     suspend operator fun invoke(force: Boolean = false, features: Set<SyncFeature>? = null) {
         repository.syncAll(force, features)
         val settings = settingsRepository.settings.first()
+        var calendarFailed = false
         if (settings.calendarSyncEnabled) {
             runCatching { calendarSyncPort.sync(repository.observeAgenda().first()) }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    calendarFailed = true
+                }
         }
-        runCatching {
+        val remindersFailed = runCatching {
             notificationScheduler.scheduleReminders(
                 buildReminderTargets(
                     agenda = repository.observeAgenda().first(),
@@ -67,8 +75,11 @@ class RefreshStudentDataUseCase @Inject constructor(
                 classLeadMinutes = settings.classReminderLeadMinutes,
                 deadlineLeadMinutes = settings.deadlineReminderLeadMinutes
             )
-        }
+        }.onFailure { if (it is CancellationException) throw it }.isFailure
         settingsRepository.markSynced()
+        if (calendarFailed || remindersFailed) {
+            throw AppException(AppError.SyncIncomplete(calendarFailed, remindersFailed))
+        }
     }
 }
 
@@ -142,6 +153,9 @@ class UpdateReminderLeadUseCase @Inject constructor(
                 classLeadMinutes = settings.classReminderLeadMinutes,
                 deadlineLeadMinutes = settings.deadlineReminderLeadMinutes
             )
+        }.onFailure {
+            if (it is CancellationException) throw it
+            throw AppException(AppError.SyncIncomplete(calendarFailed = false, remindersFailed = true))
         }
     }
 }

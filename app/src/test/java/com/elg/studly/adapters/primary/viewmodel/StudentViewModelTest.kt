@@ -85,6 +85,34 @@ class StudentViewModelTest {
     }
 
     @Test
+    fun partialSyncFailureKeepsDataVisibleAndClearsAfterRetry() = runTest(dispatcher) {
+        val cachedDashboard = mockk<DashboardSummary>(relaxed = true)
+        every { repository.observeDashboard() } returns MutableStateFlow(cachedDashboard)
+        val partialError = AppError.SyncIncomplete(calendarFailed = true, remindersFailed = false)
+        coEvery { refreshStudentDataUseCase(any(), any()) } throws AppException(partialError)
+        val viewModel = createViewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.dashboard.collect {} }
+        var successes = 0
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.refreshSucceeded.collect { successes++ } }
+
+        advanceUntilIdle()
+
+        assertSame(cachedDashboard, viewModel.dashboard.value.data)
+        assertEquals(partialError, viewModel.dashboard.value.error)
+        assertFalse(viewModel.dashboard.value.refreshing)
+        assertEquals(0, successes)
+        io.mockk.coVerify(exactly = 0) { logoutUseCase() }
+
+        coEvery { refreshStudentDataUseCase(any(), any()) } returns Unit
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        assertNull(viewModel.dashboard.value.error)
+        assertSame(cachedDashboard, viewModel.dashboard.value.data)
+        assertEquals(1, successes)
+    }
+
+    @Test
     fun syncAgendaToCalendarTriggersUseCase() = runTest(dispatcher) {
         val viewModel = createViewModel()
         val events = listOf(mockk<AgendaEvent>())

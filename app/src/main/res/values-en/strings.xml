@@ -33,6 +33,9 @@
     <string name="error_unauthorized">The session expired. Sign in again.</string>
     <string name="error_login_failed">Sign-in did not complete: MyGES did not return a token. The site may be under maintenance, try again in a few minutes.</string>
     <string name="error_unexpected">An unexpected error occurred.</string>
+    <string name="error_calendar_sync">Calendar sync failed. Your data is still available. Try again.</string>
+    <string name="error_reminder_scheduling">Reminder scheduling failed. Your data is still available. Try again.</string>
+    <string name="error_calendar_and_reminders">Calendar sync and reminder scheduling failed. Your data is still available. Try again.</string>
 
     <string name="auth_title">Studly sign in</string>
     <string name="auth_subtitle">Sign in with Kordis to retrieve a secure access token.</string>

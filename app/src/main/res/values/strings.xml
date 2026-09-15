@@ -33,6 +33,9 @@
     <string name="error_unauthorized">La session a expiré. Reconnectez-vous.</string>
     <string name="error_login_failed">La connexion n’a pas abouti : MyGES n’a pas renvoyé de jeton. Le site est peut-être en maintenance, réessayez dans quelques minutes.</string>
     <string name="error_unexpected">Une erreur inattendue est survenue.</string>
+    <string name="error_calendar_sync">La synchronisation du calendrier a échoué. Vos données restent disponibles. Réessayez.</string>
+    <string name="error_reminder_scheduling">La programmation des rappels a échoué. Vos données restent disponibles. Réessayez.</string>
+    <string name="error_calendar_and_reminders">La synchronisation du calendrier et la programmation des rappels ont échoué. Vos données restent disponibles. Réessayez.</string>
 
     <string name="auth_title">Connexion Studly</string>
     <string name="auth_subtitle">Connectez-vous via Kordis pour récupérer un jeton d’accès sécurisé.</string>

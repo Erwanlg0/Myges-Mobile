@@ -8,6 +8,8 @@ import com.elg.studly.application.ports.StudentDataRepository
 import com.elg.studly.domain.model.Absence
 import com.elg.studly.domain.model.AcademicDocument
 import com.elg.studly.domain.model.AgendaEvent
+import com.elg.studly.domain.model.AppError
+import com.elg.studly.domain.model.AppException
 import com.elg.studly.domain.model.Course
 import com.elg.studly.domain.model.DashboardSummary
 import com.elg.studly.domain.model.DirectoryPerson
@@ -21,11 +23,13 @@ import com.elg.studly.domain.model.ReminderTarget
 import com.elg.studly.domain.model.StudentEvent
 import com.elg.studly.domain.model.SyncFeature
 import com.elg.studly.domain.model.UserSettings
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Test
 import java.time.Instant
 
@@ -79,7 +83,7 @@ class RefreshStudentDataUseCaseTest {
     }
 
     @Test
-    fun refreshKeepsMarkingSyncedWhenCalendarAndReminderSchedulingFail() = runTest {
+    fun refreshReportsCalendarAndReminderFailuresAfterSavingDataSyncTime() = runTest {
         val events = mutableListOf<String>()
         val repository = RecordingStudentDataRepository(events)
         val settingsRepository = RecordingSettingsRepository(events, calendarSyncEnabled = true)
@@ -87,9 +91,65 @@ class RefreshStudentDataUseCaseTest {
         val notificationScheduler = RefreshRecordingNotificationScheduler().apply { failure = IllegalStateException("notifications") }
         val useCase = RefreshStudentDataUseCase(repository, settingsRepository, calendarSyncPort, notificationScheduler)
 
-        useCase()
+        val failure = runCatching { useCase() }.exceptionOrNull() as AppException
 
+        assertEquals(AppError.SyncIncomplete(calendarFailed = true, remindersFailed = true), failure.error)
         assertEquals(listOf("sync", "markSynced"), events)
+    }
+
+    @Test
+    fun calendarFailureStillSchedulesReminders() = runTest {
+        val events = mutableListOf<String>()
+        val repository = RecordingStudentDataRepository(events)
+        repository.agenda.value = listOf(sampleAgendaEvent())
+        val calendar = RecordingCalendarSyncPort(events).apply { failure = IllegalStateException("calendar") }
+        val notifications = RefreshRecordingNotificationScheduler()
+        val useCase = RefreshStudentDataUseCase(repository, RecordingSettingsRepository(events, true), calendar, notifications)
+
+        val failure = runCatching { useCase() }.exceptionOrNull() as AppException
+
+        assertEquals(AppError.SyncIncomplete(calendarFailed = true, remindersFailed = false), failure.error)
+        assertEquals(listOf("agenda:event-1"), notifications.targets.map { it.id })
+        assertEquals(listOf("sync", "markSynced"), events)
+    }
+
+    @Test
+    fun reminderFailureIsReportedWhenCalendarSyncIsDisabled() = runTest {
+        val events = mutableListOf<String>()
+        val calendar = RecordingCalendarSyncPort(events).apply { failure = IllegalStateException("disabled") }
+        val notifications = RefreshRecordingNotificationScheduler().apply { failure = IllegalStateException("reminders") }
+        val useCase = RefreshStudentDataUseCase(RecordingStudentDataRepository(events), RecordingSettingsRepository(events), calendar, notifications)
+
+        val failure = runCatching { useCase() }.exceptionOrNull() as AppException
+
+        assertEquals(AppError.SyncIncomplete(calendarFailed = false, remindersFailed = true), failure.error)
+        assertEquals(listOf("sync", "markSynced"), events)
+    }
+
+    @Test
+    fun cancelledCalendarSyncStopsBeforeSchedulingReminders() = runTest {
+        val events = mutableListOf<String>()
+        val cancellation = CancellationException("cancelled")
+        val repository = RecordingStudentDataRepository(events)
+        repository.agenda.value = listOf(sampleAgendaEvent())
+        val calendar = RecordingCalendarSyncPort(events).apply { failure = cancellation }
+        val notifications = RefreshRecordingNotificationScheduler()
+        val useCase = RefreshStudentDataUseCase(repository, RecordingSettingsRepository(events, true), calendar, notifications)
+
+        assertSame(cancellation, runCatching { useCase() }.exceptionOrNull())
+        assertEquals(emptyList<ReminderTarget>(), notifications.targets)
+        assertEquals(listOf("sync"), events)
+    }
+
+    @Test
+    fun cancelledReminderSchedulingDoesNotMarkSyncComplete() = runTest {
+        val events = mutableListOf<String>()
+        val cancellation = CancellationException("cancelled")
+        val notifications = RefreshRecordingNotificationScheduler().apply { failure = cancellation }
+        val useCase = RefreshStudentDataUseCase(RecordingStudentDataRepository(events), RecordingSettingsRepository(events), RecordingCalendarSyncPort(events), notifications)
+
+        assertSame(cancellation, runCatching { useCase() }.exceptionOrNull())
+        assertEquals(listOf("sync"), events)
     }
 
     @Test

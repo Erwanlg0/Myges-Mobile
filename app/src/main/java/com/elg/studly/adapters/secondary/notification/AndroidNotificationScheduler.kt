@@ -187,7 +187,7 @@ class AndroidNotificationScheduler @Inject constructor(
         deadlineLeadMinutes: Int
     ) {
         val workManager = WorkManager.getInstance(context)
-        workManager.cancelAllWorkByTag(EventReminderWorker.TAG)
+        workManager.cancelAllWorkByTag(EventReminderWorker.TAG).await()
 
         fun leadFor(kind: ReminderKind) = when (kind) {
             ReminderKind.Class -> classLeadMinutes
@@ -221,7 +221,7 @@ class AndroidNotificationScheduler @Inject constructor(
                     "$WORK_EVENT_REMINDER:${target.id}",
                     ExistingWorkPolicy.REPLACE,
                     request
-                )
+                ).await()
             }
     }
 

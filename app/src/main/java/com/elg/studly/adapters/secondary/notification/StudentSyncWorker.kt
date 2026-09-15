@@ -7,6 +7,8 @@ import androidx.work.WorkerParameters
 import com.elg.studly.adapters.primary.widget.WidgetUpdater
 import com.elg.studly.application.ports.NotificationScheduler
 import com.elg.studly.application.usecase.RefreshStudentDataUseCase
+import com.elg.studly.domain.model.AppError
+import com.elg.studly.domain.model.AppException
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
@@ -26,6 +28,9 @@ class StudentSyncWorker @AssistedInject constructor(
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (throwable: Throwable) {
+            if ((throwable as? AppException)?.error is AppError.SyncIncomplete) {
+                WidgetUpdater.refreshAll(applicationContext)
+            }
             notificationScheduler.showSyncFailure()
             Result.retry()
         }

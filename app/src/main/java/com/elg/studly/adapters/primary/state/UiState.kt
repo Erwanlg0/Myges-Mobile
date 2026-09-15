@@ -21,6 +21,11 @@ fun AppError.messageRes(): Int {
         is AppError.Remote -> R.string.error_remote
         AppError.Storage -> R.string.error_storage
         AppError.DocumentUnavailable -> R.string.error_document_unavailable
+        is AppError.SyncIncomplete -> when {
+            calendarFailed && remindersFailed -> R.string.error_calendar_and_reminders
+            calendarFailed -> R.string.error_calendar_sync
+            else -> R.string.error_reminder_scheduling
+        }
         AppError.Unauthorized -> R.string.error_unauthorized
         AppError.LoginFailed -> R.string.error_login_failed
         is AppError.Unexpected -> R.string.error_unexpected
