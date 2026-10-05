@@ -57,7 +57,7 @@ The MyGES endpoints consumed are declared in
 ./gradlew :app:assembleRelease      # signed release (needs keystore env vars)
 ```
 
-Requirements: JDK 21, Android SDK (compileSdk 37, minSdk 26).
+Requirements: JDK 25, Android SDK (compileSdk 37, minSdk 26).
 
 ## Configuration
 
