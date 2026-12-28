@@ -1,17 +1,20 @@
 package com.elg.studly.adapters.primary.ui
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,7 +32,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -49,10 +52,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.elg.studly.R
 import com.elg.studly.adapters.primary.state.FeatureUiState
 import com.elg.studly.adapters.primary.state.messageRes
+import com.elg.studly.application.usecase.SyncPhase
 import com.elg.studly.domain.model.AppError
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -66,46 +71,65 @@ fun <T> FeatureStateContent(
     listState: LazyListState = rememberLazyListState(),
     content: LazyListScope.(T) -> Unit
 ) {
+    val isEmpty = empty(state.data)
+    val syncMessage = when (state.syncPhase) {
+        SyncPhase.Initial -> R.string.state_loading_first_sync
+        SyncPhase.Updating -> R.string.state_loading_update
+        SyncPhase.Idle -> null
+    }
     PullToRefreshBox(
-        isRefreshing = state.refreshing && !empty(state.data),
+        isRefreshing = state.refreshing && !isEmpty && syncMessage == null,
         onRefresh = onRetry,
         modifier = Modifier.fillMaxSize()
     ) {
         when {
-            (state.loading || state.refreshing) && empty(state.data) -> LoadingState(firstSync = true)
-            !state.online && empty(state.data) -> CenteredState(
+            (state.loading || state.refreshing) && isEmpty -> {
+                if (syncMessage == null) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                } else {
+                    LoadingState(syncMessage)
+                }
+            }
+            !state.online && isEmpty -> CenteredState(
                 icon = Icons.Rounded.WifiOff,
                 title = stringResource(R.string.state_offline_empty_title),
                 body = stringResource(R.string.state_offline_empty_body),
                 onRetry = onRetry
             )
-            state.error != null && empty(state.data) -> ErrorState(state.error, onRetry)
-            empty(state.data) -> CenteredState(
+            state.error != null && isEmpty -> ErrorState(state.error, onRetry)
+            isEmpty -> CenteredState(
                 icon = Icons.Rounded.Inbox,
                 title = stringResource(emptyTitle),
                 body = stringResource(emptyBody),
                 onRetry = onRetry
             )
-            else -> LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                if (!state.online) {
-                    item { StateBanner(R.string.state_offline) }
+            else -> Column(Modifier.fillMaxSize()) {
+                if (syncMessage != null) {
+                    Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
+                        RefreshingRow(Modifier.padding(16.dp), syncMessage)
+                    }
                 }
-                if (state.error != null) {
-                    item { StateBanner(state.error) }
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (!state.online) {
+                        item { StateBanner(R.string.state_offline) }
+                    }
+                    if (state.error != null) {
+                        item { StateBanner(state.error) }
+                    }
+                    content(state.data)
                 }
-                content(state.data)
             }
         }
     }
 }
 
 @Composable
-fun LoadingState(firstSync: Boolean = false) {
+fun LoadingState(@StringRes syncMessage: Int? = null) {
     Box(
         modifier = Modifier.fillMaxSize().padding(24.dp),
         contentAlignment = Alignment.Center
@@ -116,18 +140,11 @@ fun LoadingState(firstSync: Boolean = false) {
         ) {
             CircularProgressIndicator()
             Text(
-                text = stringResource(R.string.state_loading),
+                text = stringResource(syncMessage ?: R.string.state_loading),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
             )
-            if (firstSync) {
-                Text(
-                    text = stringResource(R.string.state_loading_first_sync),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-            }
         }
     }
 }
@@ -178,30 +195,6 @@ private fun CenteredState(
             }
         }
     }
-}
-
-@Composable
-fun OfflineState(onRetry: () -> Unit) {
-    CenteredState(
-        icon = Icons.Rounded.WifiOff,
-        title = stringResource(R.string.state_offline_empty_title),
-        body = stringResource(R.string.state_offline_empty_body),
-        onRetry = onRetry
-    )
-}
-
-@Composable
-fun EmptyState(
-    @StringRes title: Int,
-    @StringRes body: Int,
-    onRetry: () -> Unit
-) {
-    CenteredState(
-        icon = Icons.Rounded.Inbox,
-        title = stringResource(title),
-        body = stringResource(body),
-        onRetry = onRetry
-    )
 }
 
 @Composable
@@ -281,15 +274,15 @@ fun StateBanner(error: AppError) {
 }
 
 @Composable
-fun RefreshingRow() {
+fun RefreshingRow(modifier: Modifier = Modifier, @StringRes message: Int = R.string.state_refreshing) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         CircularProgressIndicator(modifier = Modifier.height(18.dp).width(18.dp), strokeWidth = 2.dp)
         Text(
-            text = stringResource(R.string.state_refreshing),
+            text = stringResource(message),
             style = MaterialTheme.typography.bodyMedium
         )
     }
@@ -300,16 +293,7 @@ fun DataCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    ElevatedCard(
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            content = content
-        )
-    }
+    ContentCard(modifier, spacing = 8.dp, content = content)
 }
 
 @Composable
@@ -317,13 +301,37 @@ fun CompactCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Card(modifier = modifier.fillMaxWidth()) {
+    ContentCard(modifier, spacing = 6.dp, content = content)
+}
+
+@Composable
+private fun ContentCard(
+    modifier: Modifier,
+    spacing: Dp,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    CardSurface(modifier) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(spacing),
             content = content
         )
     }
+}
+
+@Composable
+internal fun CardSurface(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = colors.surface),
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f)),
+        content = content
+    )
 }
 
 @Composable
@@ -334,15 +342,15 @@ fun LabelValue(
     onClick: (() -> Unit)? = null
 ) {
     if (value.isBlank()) return
-    Row(
+    FlowRow(
         modifier = modifier
             .fillMaxWidth()
             .then(
-                if (onClick != null) Modifier.clickable(onClick = onClick)
+                if (onClick != null) Modifier.heightIn(min = 48.dp).clickable(onClick = onClick)
                 else Modifier
             ),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
     ) {
         Text(
             text = stringResource(label),
@@ -355,9 +363,7 @@ fun LabelValue(
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,
             color = if (onClick != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-            textDecoration = if (onClick != null) TextDecoration.Underline else TextDecoration.None,
-            textAlign = androidx.compose.ui.text.style.TextAlign.End,
-            modifier = Modifier.weight(1f)
+            textDecoration = if (onClick != null) TextDecoration.Underline else TextDecoration.None
         )
     }
 }

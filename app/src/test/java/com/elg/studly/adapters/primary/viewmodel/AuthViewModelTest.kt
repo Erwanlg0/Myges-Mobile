@@ -1,5 +1,6 @@
 package com.elg.studly.adapters.primary.viewmodel
 
+import com.elg.studly.domain.model.DisplayOptions
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import com.elg.studly.application.ports.NotificationScheduler
@@ -428,6 +429,7 @@ private class AuthStubSettingsRepository : SettingsRepository {
     override suspend fun setAgendaNotificationsEnabled(enabled: Boolean) = Unit
     override suspend fun setProjectNotificationsEnabled(enabled: Boolean) = Unit
     override suspend fun setDocumentNotificationsEnabled(enabled: Boolean) = Unit
+    override suspend fun updateDisplay(transform: (DisplayOptions) -> DisplayOptions) = Unit
     override suspend fun setThemeMode(themeMode: com.elg.studly.domain.model.ThemeMode) = Unit
     override suspend fun setDynamicColorEnabled(enabled: Boolean) = Unit
     override suspend fun setAgendaColorMode(mode: com.elg.studly.domain.model.AgendaColorMode) = Unit

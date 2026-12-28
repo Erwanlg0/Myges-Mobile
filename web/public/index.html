@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#064b45">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.kordis.fr; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Studly · Mon espace étudiant</title>
+  <link rel="manifest" href="./app.webmanifest">
+  <link rel="apple-touch-icon" href="./icon.png">
+  <link rel="icon" href="./icon.png">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <header><div class="wrap">
+    <strong><img src="./icon.png" width="36" height="36" alt="">Studly</strong>
+    <button id="leave" hidden>Déconnexion</button>
+  </div></header>
+  <main class="wrap">
+    <p id="status" role="status"></p>
+    <section id="welcome">
+      <div class="cover">
+        <p class="eyebrow">Mon espace étudiant</p>
+        <h1>Ma semaine<br>en un coup d’œil.</h1>
+        <p>Consultez votre agenda, vos notes et vos absences depuis MyGES.</p>
+        <button id="login">Se connecter avec MyGES <span aria-hidden="true">↗</span></button>
+      </div>
+      <details>
+        <summary>J’ai déjà un jeton MyGES</summary>
+        <form id="manual">
+          <label for="token">Jeton d’accès personnel</label>
+          <input type="password" id="token" autocomplete="off" maxlength="8192" required>
+          <button>Ouvrir mon espace</button>
+        </form>
+      </details>
+      <p>Studly est indépendant de MyGES. La session prend fin au rechargement de la page.</p>
+      <p>Sur iPhone, ouvrez ce site dans Safari, puis choisissez Partager et Sur l’écran d’accueil.</p>
+    </section>
+    <section id="account" hidden>
+      <p class="eyebrow">Mon espace</p>
+      <h1 id="name"></h1>
+      <nav aria-label="Rubriques">
+        <button data-tab="agenda" aria-pressed="true">Agenda</button>
+        <button data-tab="grades" aria-pressed="false">Notes</button>
+        <button data-tab="absences" aria-pressed="false">Absences</button>
+      </nav>
+      <div class="toolbar">
+        <div id="week">
+          <button id="previous" aria-label="Semaine précédente">←</button>
+          <button id="today">Aujourd’hui</button>
+          <button id="next" aria-label="Semaine suivante">→</button>
+        </div>
+        <select id="year" aria-label="Année universitaire" hidden></select>
+        <button id="refresh">Actualiser</button>
+      </div>
+      <h2 id="period"></h2>
+      <div id="items"></div>
+    </section>
+    <p id="offline" hidden>Application hors ligne. Reconnectez-vous pour charger les données.</p>
+    <noscript>Activez JavaScript pour ouvrir Studly.</noscript>
+  </main>
+</body>
+</html>

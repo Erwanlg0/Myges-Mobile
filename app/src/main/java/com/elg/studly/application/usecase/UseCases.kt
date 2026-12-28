@@ -10,11 +10,13 @@ import com.elg.studly.domain.model.AppError
 import com.elg.studly.domain.model.AppException
 import com.elg.studly.domain.model.Practical
 import com.elg.studly.domain.model.Project
+import com.elg.studly.domain.model.RefreshIntervals
 import com.elg.studly.domain.model.ReminderKind
 import com.elg.studly.domain.model.ReminderTarget
 import com.elg.studly.domain.model.SyncFeature
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
+import java.time.Duration
 import java.time.Instant
 import javax.inject.Inject
 
@@ -47,6 +49,15 @@ class LogoutUseCase @Inject constructor(
     }
 }
 
+internal suspend fun SettingsRepository.isFeatureDue(
+    feature: SyncFeature,
+    intervals: RefreshIntervals,
+    now: Instant
+): Boolean {
+    val last = lastFetchedAt(feature) ?: return true
+    return last.isAfter(now) || Duration.between(last, now).toMinutes() >= intervals.minutesFor(feature)
+}
+
 class RefreshStudentDataUseCase @Inject constructor(
     private val repository: StudentDataRepository,
     private val settingsRepository: SettingsRepository,
@@ -54,12 +65,22 @@ class RefreshStudentDataUseCase @Inject constructor(
     private val notificationScheduler: NotificationScheduler
 ) {
 
+    internal suspend fun isCacheFresh(now: Instant = Instant.now()): Boolean {
+        val settings = settingsRepository.settings.first()
+        if (settings.lastSyncAt == null) return false
+        return SyncFeature.entries.none { settingsRepository.isFeatureDue(it, settings.refreshIntervals, now) }
+    }
+
     suspend operator fun invoke(force: Boolean = false, features: Set<SyncFeature>? = null) {
         repository.syncAll(force, features)
         val settings = settingsRepository.settings.first()
         var calendarFailed = false
+        var cachedAgenda: List<AgendaEvent>? = null
+        suspend fun agenda(): List<AgendaEvent> =
+            cachedAgenda ?: repository.observeAgenda().first().also { cachedAgenda = it }
+
         if (settings.calendarSyncEnabled) {
-            runCatching { calendarSyncPort.sync(repository.observeAgenda().first()) }
+            runCatching { calendarSyncPort.sync(agenda()) }
                 .onFailure {
                     if (it is CancellationException) throw it
                     calendarFailed = true
@@ -68,7 +89,7 @@ class RefreshStudentDataUseCase @Inject constructor(
         val remindersFailed = runCatching {
             notificationScheduler.scheduleReminders(
                 buildReminderTargets(
-                    agenda = repository.observeAgenda().first(),
+                    agenda = agenda(),
                     projects = repository.observeProjects().first(),
                     practicals = repository.observePracticals().first()
                 ),
@@ -93,22 +114,24 @@ internal fun buildReminderTargets(
         add(ReminderTarget("agenda:${event.id}", event.title, event.startsAt, ReminderKind.Class, "agenda?id=${event.id}"))
     }
     projects.forEach { project ->
-        val datedSteps = project.steps.filter { it.deadline != null }
-        if (datedSteps.isEmpty()) {
+        val beforeSteps = size
+        for (step in project.steps) {
+            val deadline = step.deadline ?: continue
+            add(ReminderTarget("project-step:${step.id}", stepLabel(project.name, step.title), deadline, ReminderKind.Deadline, "projects?id=${project.id}"))
+        }
+        if (size == beforeSteps) {
             project.deadline?.let { due ->
                 add(ReminderTarget("project:${project.id}", project.name, due, ReminderKind.Deadline, "projects?id=${project.id}"))
             }
-        }
-        datedSteps.forEach { step ->
-            add(ReminderTarget("project-step:${step.id}", stepLabel(project.name, step.title), step.deadline!!, ReminderKind.Deadline, "projects?id=${project.id}"))
         }
     }
     practicals.forEach { practical ->
         practical.startsAt?.let { start ->
             add(ReminderTarget("practical:${practical.id}", practical.name, start, ReminderKind.Class, "practicals"))
         }
-        practical.steps.filter { it.deadline != null }.forEach { step ->
-            add(ReminderTarget("practical-step:${step.id}", stepLabel(practical.name, step.title), step.deadline!!, ReminderKind.Deadline, "practicals"))
+        for (step in practical.steps) {
+            val deadline = step.deadline ?: continue
+            add(ReminderTarget("practical-step:${step.id}", stepLabel(practical.name, step.title), deadline, ReminderKind.Deadline, "practicals"))
         }
     }
 }

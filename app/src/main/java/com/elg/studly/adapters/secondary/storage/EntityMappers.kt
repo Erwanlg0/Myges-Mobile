@@ -148,7 +148,8 @@ fun Project.toEntity() = ProjectEntity(
     courseId = courseId,
     startsAtEpochMillis = startsAt?.toEpochMilli(),
     groupMode = groupMode,
-    maxStudents = maxStudents
+    maxStudents = maxStudents,
+    minStudents = minStudents
 )
 
 fun Project.toGroupEntities() = groups.map { group ->
@@ -188,7 +189,8 @@ fun ProjectEntity.toDomain(
     groups = groups.map { it.toDomain() },
     startsAt = startsAtEpochMillis?.let { Instant.ofEpochMilli(it) },
     groupMode = groupMode,
-    maxStudents = maxStudents
+    maxStudents = maxStudents,
+    minStudents = minStudents
 )
 
 fun ProjectGroupEntity.toDomain() = ProjectGroup(

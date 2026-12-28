@@ -56,12 +56,6 @@ interface MyGesApiService {
     @GET("me/{rcId}/files")
     suspend fun courseFiles(@Path("rcId") rcId: String): JsonElement?
 
-    @GET("me/{rcId}/files/{ocId}")
-    suspend fun courseFile(
-        @Path("rcId") rcId: String,
-        @Path("ocId") ocId: String
-    ): JsonElement?
-
     @GET("me/{rcId}/syllabus")
     suspend fun syllabus(@Path("rcId") rcId: String): JsonElement?
 
@@ -74,9 +68,6 @@ interface MyGesApiService {
     @GET("me/{year}/annualDocuments")
     suspend fun annualDocuments(@Path("year") year: String): JsonElement?
 
-    @GET("me/annualDocuments/{id}")
-    suspend fun annualDocument(@Path("id") id: String): JsonElement?
-
     @GET("me/{year}/projects")
     suspend fun projects(@Path("year") year: String): JsonElement?
 
@@ -85,13 +76,6 @@ interface MyGesApiService {
 
     @GET("me/courses/{rcId}/projects")
     suspend fun courseProjects(@Path("rcId") rcId: String): JsonElement?
-
-    @GET("me/courses/{rcId}/projects/{projectId}/groups/{projectGroupId}")
-    suspend fun projectGroup(
-        @Path("rcId") rcId: String,
-        @Path("projectId") projectId: String,
-        @Path("projectGroupId") projectGroupId: String
-    ): JsonElement?
 
     @GET("me/{year}/practicals")
     suspend fun practicals(@Path("year") year: String): JsonElement?

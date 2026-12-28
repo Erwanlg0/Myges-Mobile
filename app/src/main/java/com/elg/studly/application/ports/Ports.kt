@@ -18,6 +18,7 @@ import com.elg.studly.domain.model.Session
 import com.elg.studly.domain.model.StudentEvent
 import com.elg.studly.domain.model.SyncFeature
 import com.elg.studly.domain.model.AgendaColorMode
+import com.elg.studly.domain.model.DisplayOptions
 import com.elg.studly.domain.model.ThemeMode
 import com.elg.studly.domain.model.UserSettings
 import kotlinx.coroutines.flow.Flow
@@ -70,6 +71,7 @@ interface SettingsRepository {
     suspend fun setAgendaNotificationsEnabled(enabled: Boolean)
     suspend fun setProjectNotificationsEnabled(enabled: Boolean)
     suspend fun setDocumentNotificationsEnabled(enabled: Boolean)
+    suspend fun updateDisplay(transform: (DisplayOptions) -> DisplayOptions)
     suspend fun setThemeMode(themeMode: ThemeMode)
     suspend fun setDynamicColorEnabled(enabled: Boolean)
     suspend fun setAgendaColorMode(mode: AgendaColorMode)

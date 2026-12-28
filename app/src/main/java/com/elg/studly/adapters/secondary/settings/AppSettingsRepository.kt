@@ -1,6 +1,7 @@
 package com.elg.studly.adapters.secondary.settings
 
 import android.content.Context
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -13,6 +14,9 @@ import com.elg.studly.domain.model.AgendaColorMode
 import com.elg.studly.domain.model.NotificationPreferences
 import com.elg.studly.domain.model.RefreshIntervals
 import com.elg.studly.domain.model.SyncFeature
+import com.elg.studly.domain.model.AgendaMode
+import com.elg.studly.domain.model.AppPalette
+import com.elg.studly.domain.model.DisplayOptions
 import com.elg.studly.domain.model.ThemeMode
 import com.elg.studly.domain.model.NO_REMINDER_MINUTES
 import com.elg.studly.domain.model.UserSettings
@@ -29,10 +33,13 @@ import javax.inject.Singleton
 private val Context.settingsDataStore by preferencesDataStore(name = "myges_settings")
 
 @Singleton
-class AppSettingsRepository @Inject constructor(
-    @ApplicationContext private val context: Context
+class AppSettingsRepository internal constructor(
+    private val dataStore: DataStore<Preferences>
 ) : SettingsRepository {
-    override val settings: Flow<UserSettings> = context.settingsDataStore.data.map { preferences ->
+    @Inject
+    constructor(@ApplicationContext context: Context) : this(context.settingsDataStore)
+
+    override val settings: Flow<UserSettings> = dataStore.data.map { preferences ->
         UserSettings(
             languageTag = preferences[LANGUAGE_TAG],
             notifications = NotificationPreferences(
@@ -52,7 +59,8 @@ class AppSettingsRepository @Inject constructor(
             deadlineReminderLeadMinutes = clampReminderLeadMinutes(preferences[DEADLINE_REMINDER_LEAD] ?: NO_REMINDER_MINUTES),
             lastSyncAt = preferences[LAST_SYNC]?.let(Instant::ofEpochMilli),
             showGradeLetters = preferences[SHOW_GRADE_LETTERS] ?: false,
-            estimateGrades = preferences[ESTIMATE_GRADES] ?: false
+            estimateGrades = preferences[ESTIMATE_GRADES] ?: false,
+            display = preferences.displayOptions()
         )
     }
 
@@ -64,98 +72,145 @@ class AppSettingsRepository @Inject constructor(
         }
     }
 
+    private fun Preferences.displayOptions() = DisplayOptions(
+        palette = AppPalette.entries.firstOrNull { it.name == this[PALETTE] } ?: AppPalette.Classic,
+        hideDashboardGrades = this[HIDE_DASHBOARD_GRADES] ?: false,
+        largeProjectText = this[LARGE_PROJECT_TEXT] ?: false,
+        projectMemberPhotos = this[PROJECT_MEMBER_PHOTOS] ?: false,
+        hideGpa = this[HIDE_GPA] ?: false,
+        hideGradeBreakdown = this[HIDE_GRADE_BREAKDOWN] ?: false,
+        hideEventDescriptions = this[HIDE_EVENT_DESCRIPTIONS] ?: false,
+        showWeekNumber = this[SHOW_WEEK_NUMBER] ?: false,
+        shortCourseNames = this[SHORT_COURSE_NAMES] ?: true,
+        showGridRooms = this[SHOW_GRID_ROOMS] ?: true,
+        compactAssignments = this[COMPACT_ASSIGNMENTS] ?: false,
+        separateEmptyGroups = this[SEPARATE_EMPTY_GROUPS] ?: false,
+        showGroupSize = this[SHOW_GROUP_SIZE] ?: false,
+        sortGroupMembers = this[SORT_GROUP_MEMBERS] ?: false,
+        openTeamFirst = this[OPEN_TEAM_FIRST] ?: false,
+        compactAgenda = this[COMPACT_AGENDA] ?: false,
+        compactGrades = this[COMPACT_GRADES] ?: false,
+        hapticsEnabled = this[HAPTICS_ENABLED] ?: true,
+        agendaMode = AgendaMode.entries.firstOrNull { it.name == this[AGENDA_MODE] } ?: AgendaMode.Grid
+    )
+
+    override suspend fun updateDisplay(transform: (DisplayOptions) -> DisplayOptions) {
+        dataStore.edit { preferences ->
+            val display = transform(preferences.displayOptions())
+            preferences[PALETTE] = display.palette.name
+            preferences[HIDE_DASHBOARD_GRADES] = display.hideDashboardGrades
+            preferences[LARGE_PROJECT_TEXT] = display.largeProjectText
+            preferences[PROJECT_MEMBER_PHOTOS] = display.projectMemberPhotos
+            preferences[HIDE_GPA] = display.hideGpa
+            preferences[HIDE_GRADE_BREAKDOWN] = display.hideGradeBreakdown
+            preferences[HIDE_EVENT_DESCRIPTIONS] = display.hideEventDescriptions
+            preferences[SHOW_WEEK_NUMBER] = display.showWeekNumber
+            preferences[SHORT_COURSE_NAMES] = display.shortCourseNames
+            preferences[SHOW_GRID_ROOMS] = display.showGridRooms
+            preferences[COMPACT_ASSIGNMENTS] = display.compactAssignments
+            preferences[SEPARATE_EMPTY_GROUPS] = display.separateEmptyGroups
+            preferences[SHOW_GROUP_SIZE] = display.showGroupSize
+            preferences[SORT_GROUP_MEMBERS] = display.sortGroupMembers
+            preferences[OPEN_TEAM_FIRST] = display.openTeamFirst
+            preferences[COMPACT_AGENDA] = display.compactAgenda
+            preferences[COMPACT_GRADES] = display.compactGrades
+            preferences[HAPTICS_ENABLED] = display.hapticsEnabled
+            preferences[AGENDA_MODE] = display.agendaMode.name
+        }
+    }
+
     override suspend fun setThemeMode(themeMode: ThemeMode) {
-        context.settingsDataStore.edit { preferences -> preferences[THEME_MODE] = themeMode.name }
+        dataStore.edit { preferences -> preferences[THEME_MODE] = themeMode.name }
     }
 
     override suspend fun setDynamicColorEnabled(enabled: Boolean) {
-        context.settingsDataStore.edit { preferences -> preferences[DYNAMIC_COLOR] = enabled }
+        dataStore.edit { preferences -> preferences[DYNAMIC_COLOR] = enabled }
     }
 
     override suspend fun setAgendaColorMode(mode: AgendaColorMode) {
-        context.settingsDataStore.edit { preferences -> preferences[AGENDA_COLOR_MODE] = mode.name }
+        dataStore.edit { preferences -> preferences[AGENDA_COLOR_MODE] = mode.name }
     }
 
     override suspend fun setRefreshInterval(feature: SyncFeature, minutes: Int) {
-        context.settingsDataStore.edit { preferences ->
+        dataStore.edit { preferences ->
             preferences[INTERVAL_KEYS.getValue(feature)] = clampRefreshMinutes(minutes)
         }
     }
 
     override suspend fun setClassReminderLeadMinutes(minutes: Int) {
-        context.settingsDataStore.edit { preferences ->
+        dataStore.edit { preferences ->
             preferences[CLASS_REMINDER_LEAD] = clampReminderLeadMinutes(minutes)
         }
     }
 
     override suspend fun setDeadlineReminderLeadMinutes(minutes: Int) {
-        context.settingsDataStore.edit { preferences ->
+        dataStore.edit { preferences ->
             preferences[DEADLINE_REMINDER_LEAD] = clampReminderLeadMinutes(minutes)
         }
     }
 
     override suspend fun lastFetchedAt(feature: SyncFeature): Instant? {
-        return context.settingsDataStore.data.first()[LAST_FETCH_KEYS.getValue(feature)]
+        return dataStore.data.first()[LAST_FETCH_KEYS.getValue(feature)]
             ?.let(Instant::ofEpochMilli)
     }
 
     override suspend fun markFeatureFetched(feature: SyncFeature) {
-        context.settingsDataStore.edit { preferences ->
+        dataStore.edit { preferences ->
             preferences[LAST_FETCH_KEYS.getValue(feature)] = Instant.now().toEpochMilli()
         }
     }
 
     override suspend fun setLanguageTag(languageTag: String?) {
-        context.settingsDataStore.edit { preferences ->
+        dataStore.edit { preferences ->
             if (languageTag == null) preferences.remove(LANGUAGE_TAG) else preferences[LANGUAGE_TAG] = languageTag
         }
     }
 
     override suspend fun setCalendarSyncEnabled(enabled: Boolean) {
-        context.settingsDataStore.edit { preferences -> preferences[CALENDAR_SYNC] = enabled }
+        dataStore.edit { preferences -> preferences[CALENDAR_SYNC] = enabled }
     }
 
     override suspend fun setBiometricEnabled(enabled: Boolean) {
-        context.settingsDataStore.edit { preferences -> preferences[BIOMETRIC_ENABLED] = enabled }
+        dataStore.edit { preferences -> preferences[BIOMETRIC_ENABLED] = enabled }
     }
 
     override suspend fun setGradeNotificationsEnabled(enabled: Boolean) {
-        context.settingsDataStore.edit { preferences -> preferences[NOTIFY_GRADES] = enabled }
+        dataStore.edit { preferences -> preferences[NOTIFY_GRADES] = enabled }
     }
 
     override suspend fun setAbsenceNotificationsEnabled(enabled: Boolean) {
-        context.settingsDataStore.edit { preferences -> preferences[NOTIFY_ABSENCES] = enabled }
+        dataStore.edit { preferences -> preferences[NOTIFY_ABSENCES] = enabled }
     }
 
     override suspend fun setAgendaNotificationsEnabled(enabled: Boolean) {
-        context.settingsDataStore.edit { preferences -> preferences[NOTIFY_AGENDA] = enabled }
+        dataStore.edit { preferences -> preferences[NOTIFY_AGENDA] = enabled }
     }
 
     override suspend fun setProjectNotificationsEnabled(enabled: Boolean) {
-        context.settingsDataStore.edit { preferences -> preferences[NOTIFY_PROJECTS] = enabled }
+        dataStore.edit { preferences -> preferences[NOTIFY_PROJECTS] = enabled }
     }
 
     override suspend fun setDocumentNotificationsEnabled(enabled: Boolean) {
-        context.settingsDataStore.edit { preferences -> preferences[NOTIFY_DOCUMENTS] = enabled }
+        dataStore.edit { preferences -> preferences[NOTIFY_DOCUMENTS] = enabled }
     }
 
     override suspend fun markSynced() {
-        context.settingsDataStore.edit { preferences -> preferences[LAST_SYNC] = Instant.now().toEpochMilli() }
+        dataStore.edit { preferences -> preferences[LAST_SYNC] = Instant.now().toEpochMilli() }
     }
 
     override suspend fun clearSyncMetadata() {
-        context.settingsDataStore.edit { preferences ->
+        dataStore.edit { preferences ->
             preferences.remove(LAST_SYNC)
             LAST_FETCH_KEYS.values.forEach(preferences::remove)
         }
     }
 
     override suspend fun setShowGradeLetters(enabled: Boolean) {
-        context.settingsDataStore.edit { preferences -> preferences[SHOW_GRADE_LETTERS] = enabled }
+        dataStore.edit { preferences -> preferences[SHOW_GRADE_LETTERS] = enabled }
     }
 
     override suspend fun setEstimateGrades(enabled: Boolean) {
-        context.settingsDataStore.edit { preferences -> preferences[ESTIMATE_GRADES] = enabled }
+        dataStore.edit { preferences -> preferences[ESTIMATE_GRADES] = enabled }
     }
 
     private companion object {
@@ -170,6 +225,25 @@ class AppSettingsRepository @Inject constructor(
         val NOTIFY_PROJECTS = booleanPreferencesKey("notify_projects")
         val CLASS_REMINDER_LEAD = intPreferencesKey("class_reminder_lead_minutes")
         val DEADLINE_REMINDER_LEAD = intPreferencesKey("deadline_reminder_lead_minutes")
+        val PALETTE = stringPreferencesKey("palette")
+        val HIDE_DASHBOARD_GRADES = booleanPreferencesKey("hide_dashboard_grades")
+        val LARGE_PROJECT_TEXT = booleanPreferencesKey("large_project_text")
+        val PROJECT_MEMBER_PHOTOS = booleanPreferencesKey("project_member_photos")
+        val SEPARATE_EMPTY_GROUPS = booleanPreferencesKey("separate_empty_groups")
+        val SHOW_GROUP_SIZE = booleanPreferencesKey("show_group_size")
+        val SORT_GROUP_MEMBERS = booleanPreferencesKey("sort_group_members")
+        val OPEN_TEAM_FIRST = booleanPreferencesKey("open_team_first")
+        val COMPACT_AGENDA = booleanPreferencesKey("compact_agenda")
+        val COMPACT_GRADES = booleanPreferencesKey("compact_grades")
+        val HIDE_GPA = booleanPreferencesKey("hide_gpa")
+        val HIDE_GRADE_BREAKDOWN = booleanPreferencesKey("hide_grade_breakdown")
+        val HIDE_EVENT_DESCRIPTIONS = booleanPreferencesKey("hide_event_descriptions")
+        val SHOW_WEEK_NUMBER = booleanPreferencesKey("show_week_number")
+        val SHORT_COURSE_NAMES = booleanPreferencesKey("short_course_names")
+        val SHOW_GRID_ROOMS = booleanPreferencesKey("show_grid_rooms")
+        val COMPACT_ASSIGNMENTS = booleanPreferencesKey("compact_assignments")
+        val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
+        val AGENDA_MODE = stringPreferencesKey("default_agenda_mode")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val AGENDA_COLOR_MODE = stringPreferencesKey("agenda_color_mode")

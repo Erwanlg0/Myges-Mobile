@@ -112,6 +112,7 @@ class StudentDaoTest {
 
         dao.syncAgendaWindow(listOf(incoming), 100L, 200L)
 
+        assertEquals(0, dao.fullAgendaReads)
         assertEquals(setOf("before", "after", "incoming"), dao.agendaRows.map { it.id }.toSet())
     }
 
@@ -127,6 +128,17 @@ class StudentDaoTest {
         dao.replaceGroupsForProject("target", listOf(projectGroup("new", projectId = "target")))
 
         assertEquals(listOf("kept", "new"), dao.projectGroupRows.map { it.id })
+    }
+
+    @Test
+    fun gradeSyncReadsOnlyOneSnapshotForLetterChecksAndChanges() = runTest {
+        val dao = TestStudentDao().apply { gradeRows = listOf(grade("existing"), grade("obsolete")) }
+        val incoming = listOf(grade("existing").copy(value = null, gradeLetter = "F"), grade("new"))
+
+        dao.syncGrades(incoming)
+
+        assertEquals(1, dao.gradeReads)
+        assertEquals(incoming, dao.gradeRows)
     }
 
     @Test
@@ -252,12 +264,16 @@ private class TestStudentDao : StudentDao() {
 
     override fun observeProfile(): Flow<StudentProfileEntity?> = flowOf(profileRow)
     override fun observeAgenda(): Flow<List<AgendaEventEntity>> = flowOf(agendaRows)
+    override fun observeNextEvent(now: Long) =
+        flowOf(agendaRows.filter { it.endsAtEpochMillis > now }.minByOrNull { it.startsAtEpochMillis })
+    override fun observeLatestAbsence() = flowOf(absenceRows.maxByOrNull { it.startsAtEpochMillis })
     override fun observeGrades(): Flow<List<GradeEntity>> = flowOf(gradeRows)
     override fun observeAbsences(): Flow<List<AbsenceEntity>> = flowOf(absenceRows)
     override fun observeCourses(): Flow<List<CourseEntity>> = flowOf(courseRows)
     override fun observeProjects(): Flow<List<ProjectEntity>> = flowOf(projectRows)
     override fun observeProjectSteps(): Flow<List<ProjectStepEntity>> = flowOf(projectStepRows)
     override fun observeProjectGroups(): Flow<List<ProjectGroupEntity>> = flowOf(projectGroupRows)
+    override fun observeGroupsForProjects(ids: List<String>) = flowOf(projectGroupRows.filter { it.projectId in ids })
     override fun observePracticals(): Flow<List<PracticalEntity>> = flowOf(practicalRows)
     override fun observeDocuments(): Flow<List<AcademicDocumentEntity>> = flowOf(documentRows)
     override fun observeDirectory(): Flow<List<DirectoryPersonEntity>> = flowOf(directoryRows)
@@ -270,8 +286,12 @@ private class TestStudentDao : StudentDao() {
     override suspend fun projectIds(): List<String> = projectRows.map { it.id }
     override suspend fun documentIds(): List<String> = documentRows.map { it.id }
     override suspend fun profile(): StudentProfileEntity? = profileRow
-    override suspend fun agenda(): List<AgendaEventEntity> = agendaRows
-    override suspend fun grades(): List<GradeEntity> = gradeRows
+    var fullAgendaReads = 0
+    override suspend fun agenda(): List<AgendaEventEntity> = agendaRows.also { fullAgendaReads++ }
+    override suspend fun agendaWindow(start: Long, end: Long) =
+        agendaRows.filter { it.endsAtEpochMillis >= start && it.startsAtEpochMillis <= end }
+    var gradeReads = 0
+    override suspend fun grades(): List<GradeEntity> = gradeRows.also { gradeReads++ }
     override suspend fun absences(): List<AbsenceEntity> = absenceRows
     override suspend fun courses(): List<CourseEntity> = courseRows
     override suspend fun projects(): List<ProjectEntity> = projectRows

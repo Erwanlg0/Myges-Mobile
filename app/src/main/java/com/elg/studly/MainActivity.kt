@@ -8,8 +8,10 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.doOnPreDraw
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -19,18 +21,25 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.elg.studly.adapters.primary.navigation.MygesApp
+import com.elg.studly.adapters.primary.viewmodel.AppViewModel
+import com.elg.studly.adapters.primary.viewmodel.StudentViewModel
 import com.elg.studly.adapters.secondary.play.AndroidPlayQualityManager
-import com.elg.studly.application.ports.SettingsRepository
+import com.elg.studly.domain.model.AppPalette
 import com.elg.studly.domain.model.ThemeMode
 import com.elg.studly.ui.theme.MygesTheme
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
 class MainActivity : AppCompatActivity() {
     @Inject lateinit var playQualityManager: AndroidPlayQualityManager
-    @Inject lateinit var settingsRepository: SettingsRepository
+
+    private val appViewModel: AppViewModel by viewModels()
+    private val studentViewModel: StudentViewModel by viewModels()
 
     private var oauthCallbackUri by mutableStateOf<Uri?>(null)
     private var notificationRoute by mutableStateOf<String?>(null)
@@ -41,11 +50,15 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        // Start the same activity-scoped cache flow before Compose builds the navigation tree.
+        if (appViewModel.session.value != null) {
+            lifecycleScope.launch { studentViewModel.dashboard.first { !it.loading } }
+        }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         requestNotificationPermissionIfNeeded()
         handleIntent(intent)
         setContent {
-            val settings by settingsRepository.settings.collectAsStateWithLifecycle(initialValue = null)
+            val settings by appViewModel.settings.collectAsStateWithLifecycle()
             val darkTheme = when (settings?.themeMode) {
                 ThemeMode.Light -> false
                 ThemeMode.Dark -> true
@@ -59,7 +72,9 @@ class MainActivity : AppCompatActivity() {
             }
             MygesTheme(
                 darkTheme = darkTheme,
-                dynamicColor = settings?.dynamicColorEnabled == true
+                dynamicColor = settings?.dynamicColorEnabled == true,
+                palette = settings?.display?.palette ?: AppPalette.Classic,
+                hapticsEnabled = settings?.display?.hapticsEnabled == true
             ) {
                 MygesApp(
                     oauthCallbackUri = oauthCallbackUri,
@@ -77,7 +92,12 @@ class MainActivity : AppCompatActivity() {
                 )
             }
         }
-        playQualityManager.checkForFlexibleUpdate(this)
+        // Keep Play service binding out of the first frame.
+        window.decorView.doOnPreDraw { decor ->
+            decor.post {
+                if (!isFinishing && !isDestroyed) playQualityManager.checkForFlexibleUpdate(this)
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

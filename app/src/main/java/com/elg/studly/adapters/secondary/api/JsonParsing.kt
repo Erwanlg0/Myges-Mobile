@@ -30,6 +30,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 import java.util.UUID
 
 fun JsonElement.toProfile(): StudentProfile {
@@ -164,15 +165,15 @@ fun JsonElement.toAgendaEvents(): List<AgendaEvent> {
     }
 }
 
+private val GRADE_DATE_KEYS = arrayOf(
+    "date", "createdAt", "publishedAt", "date_exam", "dateExam",
+    "date_examen", "dateExamen", "examDate", "exam_date",
+    "publishDate", "publish_date", "published", "updatedAt",
+    "update_date", "date_note", "dateNote", "published_at", "created_at"
+)
+private val EXAM_DATE_KEYS = arrayOf("date_exam", "exam_date")
+
 fun JsonElement.toGrades(year: String? = null): List<Grade> {
-    val dateKeys = arrayOf(
-        "date", "createdAt", "publishedAt", "date_exam", "dateExam", 
-        "date_examen", "dateExamen", "examDate", "exam_date", 
-        "publishDate", "publish_date", "published", "updatedAt", 
-        "update_date", "date_note", "dateNote", "published_at", "created_at"
-    )
-    
-    
     val rootObj = this as? JsonObject
     val componentArray = rootObj?.get("grades") as? JsonArray
     val isSingleStructuredCourse = rootObj != null && (
@@ -182,14 +183,16 @@ fun JsonElement.toGrades(year: String? = null): List<Grade> {
     val elements = if (isSingleStructuredCourse) listOf(this) else arrayOrNested("grades", "items", "data")
     return elements.flatMap { element ->
         val root = element.objectOrData()
+        val courseDate = root.localDate(GRADE_DATE_KEYS)
 
         if (!root.containsKey("grades") && !root.containsKey("exam") &&
             (!root.containsKey("course") || listOf("grade", "value", "note").any { root.containsKey(it) })) {
             return@flatMap listOf(
                 root.toGrade(
                     value = root.number("grade", "value", "note"),
+                    date = courseDate,
                     year = year
-                )
+                ).withToeicScale()
             )
         }
         
@@ -212,7 +215,7 @@ fun JsonElement.toGrades(year: String? = null): List<Grade> {
                 else -> null
             }
             val dateVal = when (gradeElement) {
-                is JsonObject -> gradeElement.localDate(*dateKeys)
+                is JsonObject -> gradeElement.localDate(GRADE_DATE_KEYS)
                 else -> null
             }
             if (value != null || letter != null) {
@@ -224,65 +227,35 @@ fun JsonElement.toGrades(year: String? = null): List<Grade> {
 
         
         val examValue = root.number("exam", "examen")
-        val examDate = root.localDate("date_exam", "exam_date")
-
-        
         val ccAverage = ccGrades.mapNotNull { it.first }.takeIf { it.isNotEmpty() }?.average()
         val calculatedAverage = combineCcExam(ccAverage, examValue)
 
         val finalAverage = calculatedAverage ?: root.number("average", "moyenne")?.takeIf { it != 0.0 }
 
-        val rootGradeLetter = (root.text("gradeLetter", "letter", "grade_letter", "letter_mark") ?: root.text("grade", "value", "note"))
-            ?.trim()?.uppercase()?.takeIf {
-                it in listOf("A+", "A", "A-", "B+", "B", "B-", "C", "C-", "D+", "D", "F")
-            }
-        val finalGradeLetter = rootGradeLetter ?: ccGrades.singleOrNull()?.second
-
-        val resultList = mutableListOf<Grade>()
-
-        
-        resultList.add(
-            root.toGrade(
-                idSuffix = null,
-                subject = "",
+        val course = root.toGrade(date = courseDate, year = year, subject = "")
+        buildList {
+            add(course.copy(
                 value = finalAverage,
-                scale = root.number("scale", "outOf", "bareme"),
-                date = root.localDate(*dateKeys),
-                year = year,
-                gradeLetter = finalGradeLetter
-            )
-        )
-
-        
-        ccGrades.forEachIndexed { index, triple ->
-            resultList.add(
-                root.toGrade(
-                    idSuffix = "cc-$index",
+                gradeLetter = course.gradeLetter ?: ccGrades.singleOrNull()?.second
+            ).withToeicScale())
+            ccGrades.forEachIndexed { index, (value, letter, date) ->
+                add(course.copy(
+                    id = "${course.id}-cc-$index",
                     subject = "CC${index + 1}",
-                    value = triple.first,
-                    scale = root.number("scale", "outOf", "bareme"),
-                    date = triple.third ?: root.localDate(*dateKeys),
-                    year = year,
-                    gradeLetter = triple.second
-                )
-            )
-        }
-
-        
-        if (examValue != null) {
-            resultList.add(
-                root.toGrade(
-                    idSuffix = "exam",
+                    value = value,
+                    date = date ?: courseDate,
+                    gradeLetter = letter ?: course.gradeLetter
+                ).withToeicScale())
+            }
+            if (examValue != null) {
+                add(course.copy(
+                    id = "${course.id}-exam",
                     subject = "Examen",
                     value = examValue,
-                    scale = root.number("scale", "outOf", "bareme"),
-                    date = examDate ?: root.localDate(*dateKeys),
-                    year = year
-                )
-            )
+                    date = root.localDate(EXAM_DATE_KEYS) ?: courseDate
+                ).withToeicScale())
+            }
         }
-
-        resultList
     }
 }
 
@@ -424,7 +397,9 @@ fun JsonElement.toProjects(currentUserId: String? = null, fallbackYear: String? 
             groups = groups,
             startsAt = startsAt,
             groupMode = root.text("project_type_group", "type_group", "groupMode"),
-            maxStudents = root.number("project_max_student_group", "max_student_group", "maxStudents")?.toInt()
+            maxStudents = root.number("project_max_student_group", "max_student_group", "maxStudents")?.toInt(),
+            minStudents = root.text("project_min_student_group", "min_student_group", "minStudents")
+                ?.toIntOrNull()?.takeIf { it > 0 }
         )
     }
 }
@@ -625,7 +600,7 @@ fun JsonElement.toDirectoryPeople(role: DirectoryRole, year: String? = null): Li
             role = role,
             year = root.text("year", "academicYear") ?: year,
             groupName = groupName,
-            avatarUrl = root.text("avatarUrl", "avatar", "picture", "photo") ?: root.namedLinkHref("photo")
+            avatarUrl = root.directoryPhoto()
         )
     }
 }
@@ -853,6 +828,18 @@ private fun JsonObject.isCurrentUserGroupMember(currentUserId: String?): Boolean
     }
 }
 
+private fun JsonObject.directoryPhoto(): String? {
+    for (field in listOf("avatarUrl", "photoUrl", "avatar", "picture", "photo")) {
+        val url = when (val value = this[field]) {
+            is JsonObject -> value.text("href", "url", "value")
+            is JsonPrimitive -> value.contentOrNull?.takeIf { value.isString }
+            else -> null
+        }
+        if (!url.isNullOrBlank()) return url.trim()
+    }
+    return namedLinkHref("photo")
+}
+
 private fun JsonObject.directoryDisplayName(): String? {
     return text("displayName", "fullName", "fullname", "nomComplet")
         ?: listOfNotNull(
@@ -991,27 +978,34 @@ private fun JsonObject.instant(vararg keys: String): Instant? {
     return null
 }
 
-private fun JsonObject.localDate(vararg keys: String): LocalDate? {
-    keys.forEach { key ->
-        val value = this[key]
-        val text = (value as? JsonPrimitive)?.contentOrNull
-        text?.let { candidate ->
-            runCatching { LocalDate.parse(candidate.take(10), DateTimeFormatter.ofPattern("dd/MM/yyyy")) }.getOrNull()?.let { return it }
-            runCatching { LocalDate.parse(candidate.take(10)) }.getOrNull()?.let { return it }
-            parseInstant(value)?.atZone(ZoneOffset.UTC)?.toLocalDate()?.let { return it }
+private val FRENCH_DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+
+private fun JsonObject.localDate(keys: Array<String>): LocalDate? {
+    for (key in keys) {
+        val value = this[key] as? JsonPrimitive ?: continue
+        val text = value.contentOrNull ?: continue
+        val format = when {
+            text.getOrNull(2) == '/' -> FRENCH_DATE
+            text.getOrNull(4) == '-' -> DateTimeFormatter.ISO_LOCAL_DATE
+            else -> null
         }
+        if (format != null) {
+            try {
+                return LocalDate.parse(text.take(10), format)
+            } catch (_: DateTimeParseException) {
+                // A timestamp may still be valid after whitespace normalization.
+            }
+        }
+        parseInstant(value)?.atZone(ZoneOffset.UTC)?.toLocalDate()?.let { return it }
     }
     return null
 }
 
 private fun JsonObject.toGrade(
-    idSuffix: String? = null,
+    date: LocalDate?,
+    year: String?,
     subject: String? = null,
-    value: Double? = null,
-    scale: Double? = null,
-    date: LocalDate? = null,
-    year: String? = null,
-    gradeLetter: String? = null
+    value: Double? = null
 ): Grade {
     val baseId = text("id", "gradeId", "uid", "rc_id") ?: stableId(this)
     val rawPeriod = text("period", "trimester_name", "semester", "trimester")
@@ -1025,30 +1019,26 @@ private fun JsonObject.toGrade(
     } else {
         rawPeriod
     }
-    val dateKeys = arrayOf(
-        "date", "createdAt", "publishedAt", "date_exam", "dateExam", 
-        "date_examen", "dateExamen", "examDate", "exam_date", 
-        "publishDate", "publish_date", "published", "updatedAt", 
-        "update_date", "date_note", "dateNote", "published_at", "created_at"
-    )
     val rawGrade = text("grade", "value", "note")
-    val parsedGradeLetter = gradeLetter ?: (text("gradeLetter", "letter", "grade_letter", "letter_mark") ?: rawGrade)
+    val parsedGradeLetter = (text("gradeLetter", "letter", "grade_letter", "letter_mark") ?: rawGrade)
         ?.trim()?.uppercase()?.takeIf {
             it in listOf("A+", "A", "A-", "B+", "B", "B-", "C", "C-", "D+", "D", "F")
         }
     return Grade(
-        id = listOfNotNull(baseId, idSuffix).joinToString("-"),
+        id = baseId,
         courseName = text("courseName", "course", "module", "matiere") ?: "",
         subject = subject ?: text("subject", "title", "name", "evaluation", "trimester_name") ?: "",
         value = value,
-        scale = scale ?: number("scale", "outOf", "bareme") ?: 20.0,
+        scale = number("scale", "outOf", "bareme") ?: 20.0,
         coefficient = coefficientValue(),
         average = number("average", "moyenne", "ccaverage"),
-        date = date ?: localDate(*dateKeys),
+        date = date,
         period = resolvedPeriod,
         gradeLetter = parsedGradeLetter
-    ).let { if (it.isToeicExcluded()) it.copy(scale = 990.0) else it }
+    )
 }
+
+private fun Grade.withToeicScale(): Grade = if (isToeicExcluded()) copy(scale = 990.0) else this
 
 private val DATE_WHITESPACE_REGEX = Regex("\\s+")
 
@@ -1056,10 +1046,11 @@ private fun parseInstant(value: JsonElement?): Instant? {
     if (value == null || value is JsonNull) return null
     val primitive = value as? JsonPrimitive ?: return null
     primitive.contentOrNull?.let { text ->
-        val cleanText = text.trim().replace(DATE_WHITESPACE_REGEX, " ")
-        cleanText.toLongOrNull()?.let { number ->
+        val trimmed = text.trim()
+        trimmed.toLongOrNull()?.let { number ->
             return if (number > 9999999999L) Instant.ofEpochMilli(number) else Instant.ofEpochSecond(number)
         }
+        val cleanText = trimmed.replace(DATE_WHITESPACE_REGEX, " ")
         if (cleanText.contains('/') && cleanText.contains('h')) {
             runCatching {
                 val formatter = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH'h'mm")
@@ -1076,8 +1067,7 @@ private fun parseInstant(value: JsonElement?): Instant? {
         }
         if (cleanText.contains('/') && cleanText.length == 10) {
             runCatching {
-                val formatter = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")
-                val ld = java.time.LocalDate.parse(cleanText, formatter)
+                val ld = LocalDate.parse(cleanText, FRENCH_DATE)
                 ld.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant()
             }.getOrNull()?.let { return it }
         }

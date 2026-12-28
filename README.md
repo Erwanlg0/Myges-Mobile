@@ -1,8 +1,13 @@
-# Studly — Android client for MyGES
+# Studly — Android and web clients for MyGES
 
 Studly is a native Android app that gives students a fast, offline-first view of
 their MyGES data: schedule, grades, absences, courses, documents, projects and
 news.
+
+The [installable web client](web/README.md) provides a weekly schedule, grades
+and absences. Android and the web client use the same Kotlin Multiplatform
+grade calculations in `shared`. See the web guide for the Kordis callback
+requirement, static build and iOS framework targets.
 
 > **Unofficial project.** Studly is independent and **not affiliated with,
 > endorsed by, or operated by** Réseau GES, MyGES, Kordis or Skolae. It talks to

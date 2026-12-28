@@ -14,6 +14,7 @@ import com.elg.studly.domain.model.AgendaColorMode
 import com.elg.studly.domain.model.AgendaEvent
 import com.elg.studly.domain.model.AppError
 import com.elg.studly.domain.model.CalendarAccount
+import com.elg.studly.domain.model.DisplayOptions
 import com.elg.studly.domain.model.ThemeMode
 import com.elg.studly.domain.model.UserSettings
 import com.elg.studly.domain.model.toAppError
@@ -99,6 +100,10 @@ class SettingsViewModel @Inject constructor(
         settingsRepository.setLanguageTag(languageTag)
     }
 
+    fun updateDisplay(transform: (DisplayOptions) -> DisplayOptions) = launchSettingChange {
+        settingsRepository.updateDisplay(transform)
+    }
+
     fun setThemeMode(themeMode: ThemeMode) = launchSettingChange {
         settingsRepository.setThemeMode(themeMode)
     }
@@ -171,11 +176,9 @@ class SettingsViewModel @Inject constructor(
 
     private fun launchSettingChange(block: suspend () -> Unit) {
         viewModelScope.launch {
-            loading.value = true
             error.value = null
             runCatching { block() }
                 .onFailure { error.value = it.toAppError() }
-            loading.value = false
         }
     }
 }

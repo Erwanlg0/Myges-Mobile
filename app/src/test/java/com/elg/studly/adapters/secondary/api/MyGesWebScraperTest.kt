@@ -1,14 +1,12 @@
 package com.elg.studly.adapters.secondary.api
 
 import com.elg.studly.domain.model.DirectoryRole
-import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Test
 
 class MyGesWebScraperTest {
 
-    private val scraper = MyGesWebScraper(OkHttpClient())
+    private val scraper = MyGesWebScraper()
 
     @Test
     fun `parseInitialPage extracts periods, groups, viewState, and student cards`() {

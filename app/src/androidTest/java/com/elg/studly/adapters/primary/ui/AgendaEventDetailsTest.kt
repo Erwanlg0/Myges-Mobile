@@ -6,6 +6,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -56,9 +59,10 @@ class AgendaEventDetailsTest {
         composeRule.onAllNodesWithText(context.getString(R.string.agenda_details_title)).assertCountEquals(0)
         composeRule.onNodeWithText("Algorithmique").performClick()
         composeRule.onNodeWithText(context.getString(R.string.agenda_details_title)).assertIsDisplayed()
-        composeRule.onNodeWithText("A101").assertIsDisplayed()
-        composeRule.onNodeWithText("Mme Martin").assertIsDisplayed()
-        composeRule.onNodeWithText("Présentiel").assertIsDisplayed()
+        val inDialog = hasAnyAncestor(isDialog())
+        composeRule.onNode(inDialog and hasText("A101")).assertIsDisplayed()
+        composeRule.onNode(inDialog and hasText("Mme Martin")).assertIsDisplayed()
+        composeRule.onNode(inDialog and hasText("Présentiel")).assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.action_close)).performClick()
         composeRule.onAllNodesWithText(context.getString(R.string.agenda_details_title)).assertCountEquals(0)
     }

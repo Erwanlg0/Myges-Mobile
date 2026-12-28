@@ -11,6 +11,8 @@ import com.elg.studly.application.ports.NetworkMonitor
 import com.elg.studly.application.ports.StudentDataRepository
 import com.elg.studly.application.usecase.LogoutUseCase
 import com.elg.studly.application.usecase.RefreshStudentDataUseCase
+import com.elg.studly.application.usecase.StudentSyncProgress
+import com.elg.studly.application.usecase.SyncPhase
 import com.elg.studly.domain.model.Absence
 import com.elg.studly.domain.model.AcademicDocument
 import com.elg.studly.domain.model.AgendaEvent
@@ -27,6 +29,7 @@ import com.elg.studly.domain.model.ProjectMessage
 import com.elg.studly.domain.model.SyncFeature
 import com.elg.studly.domain.model.toAppError
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -55,9 +58,13 @@ class StudentViewModel @Inject constructor(
     private val calendarSyncPort: CalendarSyncPort,
     private val refreshStudentDataUseCase: RefreshStudentDataUseCase,
     private val logoutUseCase: LogoutUseCase,
-    networkMonitor: NetworkMonitor
+    networkMonitor: NetworkMonitor,
+    private val syncProgress: StudentSyncProgress
 ) : ViewModel() {
     private val refreshing = MutableStateFlow(false)
+    private val online = MutableStateFlow(true)
+    private var hasEnteredForeground = false
+    private var activeRefreshes = 0
     private val error = MutableStateFlow<AppError?>(null)
     private val _downloadingDocumentIds = MutableStateFlow(emptySet<String>())
     private val _documentDownloadProgress = MutableStateFlow(emptyMap<String, Float?>())
@@ -102,37 +109,44 @@ class StudentViewModel @Inject constructor(
     }
 
     val dashboard: StateFlow<FeatureUiState<DashboardSummary?>> = repository.observeDashboard()
-        .asFeatureState(null, networkMonitor.isOnline)
+        .combine(syncProgress.preview) { saved, pending ->
+            if (pending == null || saved.lastSyncAt != null) saved else saved.copy(
+                profile = saved.profile ?: pending.profile,
+                nextEvent = saved.nextEvent ?: pending.nextEvent,
+                latestGrades = saved.latestGrades.ifEmpty { pending.latestGrades }
+            )
+        }
+        .asFeatureState(null)
 
     val agenda: StateFlow<FeatureUiState<List<AgendaEvent>>> = repository.observeAgenda()
-        .asFeatureState(emptyList(), networkMonitor.isOnline)
+        .asFeatureState(emptyList())
 
     val grades: StateFlow<FeatureUiState<List<Grade>>> = repository.observeGrades()
-        .asFeatureState(emptyList(), networkMonitor.isOnline)
+        .asFeatureState(emptyList())
 
     val absences: StateFlow<FeatureUiState<List<Absence>>> = repository.observeAbsences()
-        .asFeatureState(emptyList(), networkMonitor.isOnline)
+        .asFeatureState(emptyList())
 
     val courses: StateFlow<FeatureUiState<List<Course>>> = repository.observeCourses()
-        .asFeatureState(emptyList(), networkMonitor.isOnline)
+        .asFeatureState(emptyList())
 
     val projects: StateFlow<FeatureUiState<List<Project>>> = repository.observeProjects()
-        .asFeatureState(emptyList(), networkMonitor.isOnline)
+        .asFeatureState(emptyList())
 
     val practicals: StateFlow<FeatureUiState<List<Practical>>> = repository.observePracticals()
-        .asFeatureState(emptyList(), networkMonitor.isOnline)
+        .asFeatureState(emptyList())
 
     val documents: StateFlow<FeatureUiState<List<AcademicDocument>>> = repository.observeDocuments()
-        .asFeatureState(emptyList(), networkMonitor.isOnline)
+        .asFeatureState(emptyList())
 
     val directory: StateFlow<FeatureUiState<List<DirectoryPerson>>> = repository.observeDirectory()
-        .asFeatureState(emptyList(), networkMonitor.isOnline)
+        .asFeatureState(emptyList())
 
     val news: StateFlow<FeatureUiState<List<NewsItem>>> = repository.observeNews()
-        .asFeatureState(emptyList(), networkMonitor.isOnline)
+        .asFeatureState(emptyList())
 
     val events: StateFlow<FeatureUiState<List<StudentEvent>>> = repository.observeEvents()
-        .asFeatureState(emptyList(), networkMonitor.isOnline)
+        .asFeatureState(emptyList())
 
     init {
         autoRefresh()
@@ -143,31 +157,33 @@ class StudentViewModel @Inject constructor(
     fun refresh(feature: SyncFeature? = null) =
         launchRefresh(force = true, features = feature?.let { setOf(it) })
 
+    fun onForeground() {
+        // The initial refresh already starts in init, before the first ON_START.
+        if (hasEnteredForeground && online.value) autoRefresh()
+        hasEnteredForeground = true
+    }
 
     private fun autoRefresh() = launchRefresh(force = false)
 
     private fun launchRefresh(force: Boolean, features: Set<SyncFeature>? = null) {
         viewModelScope.launch {
             if (refreshing.value) return@launch
-            refreshing.value = true
-            error.value = null
             _documentError.value = null
-            runCatching { refreshStudentDataUseCase(force, features) }
-                .onSuccess { _refreshSucceeded.emit(Unit) }
-                .onFailure { handleFailure(it) }
-            refreshing.value = false
+            whileRefreshing {
+                if (!force && refreshStudentDataUseCase.isCacheFresh()) return@whileRefreshing
+                refreshStudentDataUseCase(force, features)
+                _refreshSucceeded.emit(Unit)
+            }
         }
     }
 
     fun syncAgendaToCalendar(events: List<AgendaEvent>) {
         if (calendarSyncJob?.isActive == true) return
         calendarSyncJob = viewModelScope.launch {
-            refreshing.value = true
-            error.value = null
-            runCatching { calendarSyncPort.sync(events) }
-                .onSuccess { _calendarSyncCompleted.emit(Unit) }
-                .onFailure { handleFailure(it) }
-            refreshing.value = false
+            whileRefreshing {
+                calendarSyncPort.sync(events)
+                _calendarSyncCompleted.emit(Unit)
+            }
         }
     }
 
@@ -177,24 +193,25 @@ class StudentViewModel @Inject constructor(
 
     private fun fetchDocument(document: AcademicDocument, downloadOnly: Boolean) {
         viewModelScope.launch {
+            if (document.id in _downloadingDocumentIds.value) return@launch
             _downloadingDocumentIds.update { it + document.id }
             _documentDownloadProgress.update { it + (document.id to null) }
             _documentError.value = null
-            runCatching {
-                repository.downloadDocument(document) { progress ->
+            try {
+                val uri = repository.downloadDocument(document) { progress ->
                     _documentDownloadProgress.update { it + (document.id to progress) }
                 }
+                documentOpenRequests.emit(DocumentOpenRequest(uri, document.resolvedMimeType(), downloadOnly))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                val appError = failure.toAppError()
+                if (appError == AppError.Unauthorized) handleFailure(failure)
+                else _documentError.value = appError
+            } finally {
+                _downloadingDocumentIds.update { it - document.id }
+                _documentDownloadProgress.update { it - document.id }
             }
-                .onSuccess { uri -> documentOpenRequests.emit(DocumentOpenRequest(uri, document.resolvedMimeType(), downloadOnly)) }
-                .onFailure { throwable ->
-                    val appError = throwable.toAppError()
-                    
-                    
-                    if (appError == AppError.Unauthorized) handleFailure(throwable)
-                    else _documentError.value = appError
-                }
-            _downloadingDocumentIds.update { it - document.id }
-            _documentDownloadProgress.update { it - document.id }
         }
     }
 
@@ -257,11 +274,23 @@ class StudentViewModel @Inject constructor(
     private fun changeGroupMembership(action: suspend () -> Unit) {
         viewModelScope.launch {
             if (refreshing.value) return@launch
-            refreshing.value = true
-            error.value = null
-            runCatching { action() }
-                .onFailure { handleFailure(it) }
-            refreshing.value = false
+            whileRefreshing(action)
+        }
+    }
+
+    private suspend fun whileRefreshing(action: suspend () -> Unit) {
+        activeRefreshes++
+        refreshing.value = true
+        error.value = null
+        try {
+            action()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            handleFailure(failure)
+        } finally {
+            activeRefreshes--
+            refreshing.value = activeRefreshes > 0
         }
     }
 
@@ -277,27 +306,25 @@ class StudentViewModel @Inject constructor(
         }
     }
 
-    private fun observeNetworkRecovery(online: Flow<Boolean>) {
+    private fun observeNetworkRecovery(connectivity: Flow<Boolean>) {
         viewModelScope.launch {
-            var previousOnline: Boolean? = null
-            online.distinctUntilChanged().collect { isOnline ->
-                val wasOnline = previousOnline
-                previousOnline = isOnline
-                if (wasOnline == false && isOnline) {
-                    autoRefresh()
-                }
+            connectivity.distinctUntilChanged().collect { isOnline ->
+                val wasOnline = online.value
+                online.value = isOnline
+                if (!wasOnline && isOnline) autoRefresh()
             }
         }
     }
 
-    private fun <T> Flow<T>.asFeatureState(initialValue: T, online: Flow<Boolean>): StateFlow<FeatureUiState<T>> {
-        return combine(this, refreshing, error, online) { data, isRefreshing, currentError, isOnline ->
+    private fun <T> Flow<T>.asFeatureState(initialValue: T): StateFlow<FeatureUiState<T>> {
+        return combine(this, refreshing, error, online, syncProgress.phase) { data, isRefreshing, currentError, isOnline, phase ->
             FeatureUiState(
                 data = data,
                 loading = false,
-                refreshing = isRefreshing,
+                refreshing = isRefreshing || phase != SyncPhase.Idle,
                 error = currentError,
-                online = isOnline
+                online = isOnline,
+                syncPhase = phase
             )
         }.stateIn(
             scope = viewModelScope,

@@ -1,5 +1,6 @@
 package com.elg.studly.adapters.primary.viewmodel
 
+import com.elg.studly.domain.model.DisplayOptions
 import android.net.Uri
 import com.elg.studly.application.ports.CalendarSyncPort
 import com.elg.studly.application.ports.NotificationScheduler
@@ -29,6 +30,7 @@ import com.elg.studly.domain.model.Session
 import com.elg.studly.domain.model.StudentEvent
 import com.elg.studly.domain.model.SyncFeature
 import com.elg.studly.domain.model.UserSettings
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -45,6 +47,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.time.Instant
@@ -61,6 +64,26 @@ class SettingsViewModelTest {
     @After
     fun tearDown() {
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun savingPreferenceDoesNotShowSyncIndicator() = runTest(dispatcher) {
+        val save = CompletableDeferred<Unit>()
+        val repository = RecordingSettingsRepository().apply { languageSave = save }
+        val viewModel = settingsViewModel(settingsRepository = repository)
+        val collection = collectState(viewModel)
+        advanceUntilIdle()
+
+        viewModel.setLanguage("en")
+        advanceUntilIdle()
+        val saving = viewModel.state.value
+        save.complete(Unit)
+        advanceUntilIdle()
+        collection.cancel()
+
+        assertEquals(repository.settings.value, saving.settings)
+        assertFalse(saving.loading)
+        assertEquals("en", repository.languageTag)
     }
 
     @Test
@@ -129,6 +152,17 @@ class SettingsViewModelTest {
         assertEquals(false, settingsRepository.absenceNotifications)
         assertEquals(false, settingsRepository.agendaNotifications)
         assertEquals(false, settingsRepository.projectNotifications)
+    }
+
+    @Test
+    fun displayOptionsKeepEarlierUpdates() = runTest(dispatcher) {
+        val repository = RecordingSettingsRepository()
+        val viewModel = settingsViewModel(settingsRepository = repository)
+        viewModel.updateDisplay { it.copy(hideDashboardGrades = true) }
+        viewModel.updateDisplay { it.copy(largeProjectText = true) }
+        advanceUntilIdle()
+        assertTrue(repository.settings.value.display.hideDashboardGrades)
+        assertTrue(repository.settings.value.display.largeProjectText)
     }
 
     @Test
@@ -293,6 +327,7 @@ private class RecordingSettingsRepository(
 ) : SettingsRepository {
     var failure: Throwable? = null
     var languageTag: String? = null
+    var languageSave: CompletableDeferred<Unit>? = null
     var documentNotifications: Boolean? = null
     override val settings = MutableStateFlow(
         UserSettings(
@@ -309,6 +344,7 @@ private class RecordingSettingsRepository(
     }
 
     override suspend fun setLanguageTag(languageTag: String?) {
+        languageSave?.await()
         failure?.let { throw it }
         this.languageTag = languageTag
     }
@@ -359,6 +395,9 @@ private class RecordingSettingsRepository(
     var deadlineReminderLeadMinutes: Int? = null
     val refreshIntervals = mutableMapOf<SyncFeature, Int>()
 
+    override suspend fun updateDisplay(transform: (DisplayOptions) -> DisplayOptions) {
+        settings.value = settings.value.copy(display = transform(settings.value.display))
+    }
     override suspend fun setThemeMode(themeMode: com.elg.studly.domain.model.ThemeMode) {
         this.themeMode = themeMode
     }

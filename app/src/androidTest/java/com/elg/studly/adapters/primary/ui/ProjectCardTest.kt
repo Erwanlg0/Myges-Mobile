@@ -21,7 +21,7 @@ class ProjectCardTest {
     @Test
     fun projectCardShowsProgressAndSteps() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val deadline = Instant.parse("2026-06-30T23:00:00Z")
+        val deadline = Instant.now().plusSeconds(7 * 86400L)
 
         composeRule.setContent {
             MygesTheme {

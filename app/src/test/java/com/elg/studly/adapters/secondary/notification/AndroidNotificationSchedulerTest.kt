@@ -1,6 +1,8 @@
 package com.elg.studly.adapters.secondary.notification
 
 import android.content.Context
+import androidx.work.NetworkType
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.Operation
 import androidx.work.WorkManager
 import androidx.work.impl.utils.futures.SettableFuture
@@ -15,9 +17,22 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AndroidNotificationSchedulerTest {
+    @Test
+    fun immediateSyncRunsAsRegularNetworkWorkBeforeAndroid12() {
+        val legacy = studentSyncRequest(30).workSpec
+        val modern = studentSyncRequest(31).workSpec
+
+        assertFalse(legacy.expedited)
+        assertEquals(NetworkType.CONNECTED, legacy.constraints.requiredNetworkType)
+        assertTrue(modern.expedited)
+        assertEquals(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST, modern.outOfQuotaPolicy)
+        assertEquals(NetworkType.CONNECTED, modern.constraints.requiredNetworkType)
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun reminderSchedulingWaitsForCancellationAndReportsItsFailure() = runTest {

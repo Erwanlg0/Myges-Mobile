@@ -2,6 +2,7 @@ package com.elg.studly.adapters.primary.state
 
 import androidx.annotation.StringRes
 import com.elg.studly.R
+import com.elg.studly.application.usecase.SyncPhase
 import com.elg.studly.domain.model.AppError
 
 data class FeatureUiState<T>(
@@ -9,7 +10,8 @@ data class FeatureUiState<T>(
     val loading: Boolean = true,
     val refreshing: Boolean = false,
     val error: AppError? = null,
-    val online: Boolean = true
+    val online: Boolean = true,
+    val syncPhase: SyncPhase = SyncPhase.Idle
 )
 
 @StringRes

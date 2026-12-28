@@ -17,8 +17,10 @@ class AppViewModel @Inject constructor(
     sessionRepository: SessionRepository,
     settingsRepository: SettingsRepository
 ) : ViewModel() {
-    val session: StateFlow<Session?> = sessionRepository.session
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val session: StateFlow<Session?> = when (val unlocked = sessionRepository.session) {
+        is StateFlow -> unlocked
+        else -> unlocked.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    }
 
     val settings: StateFlow<UserSettings?> = settingsRepository.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)

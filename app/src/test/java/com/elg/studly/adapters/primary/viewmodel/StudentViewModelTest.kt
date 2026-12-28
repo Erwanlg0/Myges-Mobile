@@ -6,12 +6,16 @@ import com.elg.studly.application.ports.NetworkMonitor
 import com.elg.studly.application.ports.StudentDataRepository
 import com.elg.studly.application.usecase.LogoutUseCase
 import com.elg.studly.application.usecase.RefreshStudentDataUseCase
+import com.elg.studly.application.usecase.StudentSyncProgress
+import com.elg.studly.application.usecase.SyncPhase
 import com.elg.studly.domain.model.*
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -64,14 +68,148 @@ class StudentViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun createViewModel(): StudentViewModel {
+    private fun createViewModel(progress: StudentSyncProgress = StudentSyncProgress()): StudentViewModel {
         return StudentViewModel(
             repository = repository,
             calendarSyncPort = calendarSyncPort,
             refreshStudentDataUseCase = refreshStudentDataUseCase,
             logoutUseCase = logoutUseCase,
-            networkMonitor = networkMonitor
+            networkMonitor = networkMonitor,
+            syncProgress = progress
         )
+    }
+
+    @Test
+    fun returningToForegroundRefreshesOnceWithoutForcingOrOverlapping() = runTest(dispatcher) {
+        val viewModel = createViewModel()
+        runCurrent()
+        viewModel.onForeground()
+        runCurrent()
+        io.mockk.coVerify(exactly = 1) { refreshStudentDataUseCase(false, null) }
+
+        val release = CompletableDeferred<Unit>()
+        coEvery { refreshStudentDataUseCase(any(), any()) } coAnswers { release.await() }
+        viewModel.onForeground()
+        runCurrent()
+        viewModel.onForeground()
+        runCurrent()
+        release.complete(Unit)
+        runCurrent()
+        io.mockk.coVerify(exactly = 2) { refreshStudentDataUseCase(false, null) }
+    }
+
+    @Test
+    fun cachedDashboardIsVisibleBeforeConnectivityAndRefreshComplete() = runTest(dispatcher) {
+        val connectivity = MutableSharedFlow<Boolean>()
+        every { networkMonitor.isOnline } returns connectivity
+        val profile = StudentProfile("student", "Ada", null, null, null, null, null)
+        val saved = DashboardSummary(profile, null, emptyList(), emptyList(), emptyList(), Instant.EPOCH)
+        val dashboard = MutableStateFlow(saved)
+        every { repository.observeDashboard() } returns dashboard
+        val release = CompletableDeferred<Unit>()
+        coEvery { refreshStudentDataUseCase(any(), any()) } coAnswers { release.await() }
+        val viewModel = createViewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.dashboard.collect {} }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.grades.collect {} }
+        runCurrent()
+
+        assertEquals(saved, viewModel.dashboard.value.data)
+        assertFalse(viewModel.dashboard.value.loading)
+        assertTrue(viewModel.dashboard.value.refreshing)
+        assertEquals(1, connectivity.subscriptionCount.value)
+        connectivity.emit(false)
+        runCurrent()
+        assertFalse(viewModel.dashboard.value.online)
+        assertEquals(saved, viewModel.dashboard.value.data)
+
+        val updated = saved.copy(
+            profile = profile.copy(displayName = "Ada Lovelace"),
+            lastSyncAt = Instant.EPOCH.plusSeconds(1)
+        )
+        dashboard.value = updated
+        release.complete(Unit)
+        runCurrent()
+        assertEquals(updated, viewModel.dashboard.value.data)
+        assertFalse(viewModel.dashboard.value.refreshing)
+    }
+
+    @Test
+    fun backgroundSyncShowsReadOnlyPreviewThenRevertsToStoredDashboard() = runTest(dispatcher) {
+        val saved = DashboardSummary(null, null, emptyList(), emptyList(), emptyList(), null)
+        val dashboard = MutableStateFlow(saved)
+        every { repository.observeDashboard() } returns dashboard
+        val progress = StudentSyncProgress()
+        val viewModel = createViewModel(progress)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.dashboard.collect {} }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.grades.collect {} }
+        advanceUntilIdle()
+
+        val profile = StudentProfile("student", "Ada", null, null, null, null, null)
+        progress.start(firstSync = true)
+        progress.showProfile(profile)
+        advanceUntilIdle()
+        assertEquals(profile, viewModel.dashboard.value.data?.profile)
+        assertTrue(viewModel.dashboard.value.refreshing)
+        assertEquals(SyncPhase.Initial, viewModel.grades.value.syncPhase)
+
+        progress.finish()
+        advanceUntilIdle()
+        assertEquals(saved, viewModel.dashboard.value.data)
+        assertFalse(viewModel.dashboard.value.refreshing)
+        dashboard.value = saved.copy(profile = profile, lastSyncAt = Instant.EPOCH)
+        progress.start(firstSync = false)
+        advanceUntilIdle()
+        assertEquals(SyncPhase.Updating, viewModel.grades.value.syncPhase)
+        assertEquals(profile, viewModel.dashboard.value.data?.profile)
+    }
+
+    @Test
+    fun cancelledRefreshReleasesIndicatorWithoutReportingAnError() = runTest(dispatcher) {
+        coEvery { refreshStudentDataUseCase(any(), any()) } throws kotlinx.coroutines.CancellationException()
+        val viewModel = createViewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.dashboard.collect {} }
+        advanceUntilIdle()
+
+        assertNull(viewModel.dashboard.value.error)
+        assertFalse(viewModel.dashboard.value.refreshing)
+        viewModel.refresh()
+        advanceUntilIdle()
+        io.mockk.coVerify(exactly = 1) { refreshStudentDataUseCase(true) }
+    }
+
+    @Test
+    fun overlappingCalendarAndRefreshKeepIndicatorUntilBothFinish() = runTest(dispatcher) {
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        coEvery { refreshStudentDataUseCase(any(), any()) } coAnswers { release.await() }
+        val viewModel = createViewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.dashboard.collect {} }
+
+        viewModel.syncAgendaToCalendar(emptyList())
+        advanceUntilIdle()
+        assertTrue(viewModel.dashboard.value.refreshing)
+        release.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(viewModel.dashboard.value.refreshing)
+    }
+
+    @Test
+    fun repeatedDownloadSharesPendingRequestAndClearsProgressOnCancellation() = runTest(dispatcher) {
+        val viewModel = createViewModel()
+        val document = AcademicDocument("id", "Doc", null, null, "application/pdf", "doc.pdf", "url", null)
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        coEvery { repository.downloadDocument(document, any()) } coAnswers {
+            release.await()
+            throw kotlinx.coroutines.CancellationException()
+        }
+        repeat(2) { viewModel.downloadDocument(document) }
+        advanceUntilIdle()
+        assertEquals(setOf("id"), viewModel.downloadingDocumentIds.value)
+        io.mockk.coVerify(exactly = 1) { repository.downloadDocument(document, any()) }
+        release.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(viewModel.downloadingDocumentIds.value.isEmpty())
+        assertTrue(viewModel.documentDownloadProgress.value.isEmpty())
+        assertNull(viewModel.documentError.value)
     }
 
     @Test

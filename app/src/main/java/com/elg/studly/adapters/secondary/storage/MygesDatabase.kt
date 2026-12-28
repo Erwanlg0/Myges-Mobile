@@ -2,6 +2,11 @@ package com.elg.studly.adapters.secondary.storage
 
 import androidx.room.Database
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+
+internal val migration13To14 = Migration(13, 14) { database ->
+    database.execSQL("ALTER TABLE projects ADD COLUMN minStudents INTEGER")
+}
 
 @Database(
     entities = [
@@ -19,7 +24,7 @@ import androidx.room.RoomDatabase
         NewsEntity::class,
         StudentEventEntity::class
     ],
-    version = 13,
+    version = 14,
     exportSchema = false
 )
 abstract class MygesDatabase : RoomDatabase() {

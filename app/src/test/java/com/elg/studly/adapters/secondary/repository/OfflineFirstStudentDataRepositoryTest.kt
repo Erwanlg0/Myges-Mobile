@@ -1,5 +1,6 @@
 package com.elg.studly.adapters.secondary.repository
 
+import com.elg.studly.domain.model.DisplayOptions
 import android.content.Context
 import com.elg.studly.adapters.secondary.api.MyGesApiService
 import com.elg.studly.adapters.secondary.storage.AbsenceEntity
@@ -18,6 +19,8 @@ import com.elg.studly.adapters.secondary.storage.StudentEventEntity
 import com.elg.studly.adapters.secondary.storage.StudentProfileEntity
 import com.elg.studly.application.ports.NotificationScheduler
 import com.elg.studly.application.ports.SettingsRepository
+import com.elg.studly.application.usecase.StudentSyncProgress
+import com.elg.studly.application.usecase.SyncPhase
 import com.elg.studly.domain.model.Absence
 import com.elg.studly.domain.model.AcademicDocument
 import com.elg.studly.domain.model.AgendaEvent
@@ -50,6 +53,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import kotlinx.serialization.json.Json
@@ -72,6 +78,254 @@ import java.time.Year
 import java.time.ZoneOffset
 
 class OfflineFirstStudentDataRepositoryTest {
+    @Test
+    fun cachedGradesRankUndatedScoresLastAndKeepExtendedYearsInChronologicalOrder() {
+        val rows = listOf(
+            gradeEntity("z"),
+            gradeEntity("b").copy(dateIso = "2026-03-16"),
+            gradeEntity("a").copy(dateIso = "2026-03-16"),
+            gradeEntity("y")
+        )
+        assertEquals(listOf("b", "a", "z"), rows.cachedDashboardGrades().map { it.id })
+
+        val extended = rows + gradeEntity("future").copy(dateIso = "+10000-01-01")
+        assertEquals(listOf("future", "b", "a"), extended.cachedDashboardGrades().map { it.id })
+    }
+
+    @Test
+    fun dashboardOnlyDecodesTheThreeLatestAssessmentsFromCache() = runTest {
+        val latest = gradeEntity("quiz").copy(dateIso = "2026-03-16")
+        val dao = RepositoryDao().apply {
+            gradeState.value = listOf(
+                latest.copy(id = "course", subject = ""),
+                latest.copy(id = "average", subject = " ", average = latest.value),
+                latest.copy(id = "missing", value = null),
+                latest.copy(id = "a"),
+                latest.copy(id = "b", value = 0.0),
+                latest.copy(id = "c"),
+                latest.copy(id = "d", courseName = "TOEIC", value = 850.0),
+                latest.copy(id = "course-exam", dateIso = "2026-01-01"),
+                latest.copy(id = "unused", dateIso = "2000-02-31"),
+                gradeEntity("undated")
+            )
+        }
+        val repository = repository(createTempDir(), RepositoryApi(), dao, RepositoryNotificationScheduler())
+
+        val grades = repository.observeDashboard().first().latestGrades
+
+        assertEquals(listOf("d", "c", "b"), grades.map { it.id })
+        assertEquals(990.0, grades.first().scale)
+        assertEquals(0.0, grades.last().value)
+    }
+
+    @Test
+    fun dashboardAdvancesAtEventEndWithoutAnotherDatabaseWrite() = runTest {
+        val dao = RepositoryDao().apply {
+            agendaState.value = listOf(
+                agendaEntity("current"),
+                agendaEntity("later").copy(startsAtEpochMillis = 2L, endsAtEpochMillis = 10L)
+            )
+        }
+
+        val ids = dao.observeDashboardEvent { testScheduler.currentTime }.take(3).map { it?.id }.toList()
+
+        assertEquals(listOf("current", "later", null), ids)
+        assertEquals(10L, testScheduler.currentTime)
+    }
+
+    @Test
+    fun dashboardReplacesAnExpiredStepWithTheNextProjectDeadlineOffline() = runTest {
+        val dao = RepositoryDao().apply {
+            projectState.value = listOf(
+                projectEntity("project").copy(deadlineEpochMillis = 30L),
+                projectEntity("other").copy(deadlineEpochMillis = 20L)
+            )
+            projectStepState.value = listOf(ProjectStepEntity("project", "s", "Step", 10L, null))
+        }
+
+        val lists = dao.observeDueProjects { testScheduler.currentTime }.take(4).map { rows -> rows.map { it.id } }.toList()
+
+        assertEquals(listOf(listOf("project", "other"), listOf("other", "project"), listOf("project"), emptyList()), lists)
+        assertEquals(30L, testScheduler.currentTime)
+    }
+
+    @Test
+    fun dashboardLoadsGroupsOnlyForThreeClosestNamedProjectsIncludingStepDeadlines() = runTest {
+        val due = 4102444800000L
+        val dao = RepositoryDao().apply {
+            projectState.value = listOf(
+                projectEntity("expired"),
+                projectEntity("blank").copy(name = " ", deadlineEpochMillis = due),
+                projectEntity("late").copy(deadlineEpochMillis = due + 5),
+                projectEntity("step"),
+                projectEntity("a").copy(deadlineEpochMillis = due + 1),
+                projectEntity("b").copy(deadlineEpochMillis = due + 1)
+            )
+            projectStepState.value = listOf(ProjectStepEntity("step", "s", "Step", due, null))
+            projectGroupState.value = listOf(ProjectGroupEntity("step", "g", "Group", "Student", true))
+        }
+        val repository = repository(createTempDir(), RepositoryApi(), dao, RepositoryNotificationScheduler())
+
+        val projects = repository.observeDashboard().first().dueProjects
+
+        assertEquals(listOf("step", "a", "b"), projects.map { it.id })
+        assertEquals("s", projects.first().steps.single().id)
+        assertEquals("g", projects.first().groups.single().id)
+        assertEquals(0, dao.fullHistoryReads)
+    }
+
+    @Test
+    fun collectingTheDashboardOpensOnlyTheCacheOffTheCallingThread() = runTest {
+        val caller = Thread.currentThread()
+        val dao = RepositoryDao()
+        var openedOn: Thread? = null
+        val repository = OfflineFirstStudentDataRepository(
+            context = mockk(),
+            apiProvider = { error("Reading the cache must not initialize the HTTP client") },
+            daoProvider = {
+                openedOn = Thread.currentThread()
+                dao
+            },
+            settingsRepository = RepositorySettingsRepository(),
+            notificationScheduler = RepositoryNotificationScheduler(),
+            syncProgress = StudentSyncProgress()
+        )
+
+        val dashboard = repository.observeDashboard()
+        repository.observeAgenda()
+        repository.observeProjects()
+        repository.observeGrades()
+        assertEquals(null, openedOn)
+
+        dashboard.first()
+        assertTrue(openedOn != null && openedOn !== caller)
+    }
+
+    @Test
+    fun dashboardReadsOnlyUpcomingEventAndLatestAbsenceFromCache() = runTest {
+        val dao = RepositoryDao().apply {
+            agendaState.value = listOf(agendaEntity("past"), agendaEntity("current").copy(endsAtEpochMillis = 4102444800000L))
+            absenceState.value = listOf(absenceEntity("old"), absenceEntity("recent").copy(startsAtEpochMillis = 2L))
+        }
+        val repository = repository(createTempDir(), RepositoryApi(), dao, RepositoryNotificationScheduler())
+
+        val summary = repository.observeDashboard().first()
+
+        assertEquals("current", summary.nextEvent?.id)
+        assertEquals("recent", summary.recentAbsences.single().id)
+        assertEquals(0, dao.fullHistoryReads)
+    }
+
+    @Test
+    fun firstSyncPreviewsProfileAndGradesBeforeSlowAbsencesWithoutSavingPartialResults() = runTest {
+        val dao = RepositoryDao()
+        val progress = StudentSyncProgress()
+        val api = object : MyGesApiService by RepositoryApi() {
+            override suspend fun absences(year: String): JsonElement {
+                assertEquals(SyncPhase.Initial, progress.phase.value)
+                assertEquals("student-1", progress.preview.value?.profile?.id)
+                assertEquals("grade-1", progress.preview.value?.latestGrades?.single()?.id)
+                assertEquals(null, dao.profileState.value)
+                assertTrue(dao.gradeState.value.isEmpty())
+                throw IOException("offline")
+            }
+        }
+        val repository = repository(createTempDir(), api, dao, RepositoryNotificationScheduler(), progress = progress)
+        val features = setOf(SyncFeature.Grades, SyncFeature.Absences)
+
+        val failure = runCatching { repository.syncAll(force = true, features = features) }.exceptionOrNull()
+
+        assertEquals(AppError.Network, (failure as AppException).error)
+        assertEquals(SyncPhase.Idle, progress.phase.value)
+        assertEquals(null, progress.preview.value)
+        assertEquals(null, dao.profileState.value)
+    }
+
+    @Test
+    fun laterSyncNeverPreviewsUncommittedDataEvenWhenTheRequestedListIsEmpty() = runTest {
+        val progress = StudentSyncProgress()
+        val settings = RepositorySettingsRepository()
+        settings.settings.value = settings.settings.value.copy(lastSyncAt = Instant.EPOCH)
+        val api = object : MyGesApiService by RepositoryApi() {
+            override suspend fun grades(year: String): JsonElement {
+                assertEquals(SyncPhase.Updating, progress.phase.value)
+                assertEquals(null, progress.preview.value)
+                return jsonElement("""{"result":[]}""")
+            }
+        }
+        val repository = repository(createTempDir(), api, RepositoryDao(), RepositoryNotificationScheduler(), settings, progress)
+
+        repository.syncAll(force = true, features = setOf(SyncFeature.Grades))
+        assertEquals(SyncPhase.Idle, progress.phase.value)
+    }
+
+    @Test
+    fun duplicateCourseCanAnnounceFilesOnlyOnItsSecondOccurrence() = runTest {
+        val source = RepositoryApi()
+        val api = object : MyGesApiService by source {
+            override suspend fun courses(year: String) = jsonElement(
+                """{"result":[{"id":"a","name":"A"},{"id":"a","name":"A","has_documents":true}]}"""
+            )
+        }
+        val dao = RepositoryDao()
+        val repository = repository(createTempDir(), api, dao, RepositoryNotificationScheduler())
+
+        repository.syncAll(force = true, features = setOf(SyncFeature.Documents))
+
+        assertEquals(listOf("a"), source.courseFileRequests)
+        assertTrue(dao.documentState.value.any { it.id == "course:a:course-doc-1" })
+    }
+
+    @Test
+    fun documentsSkipProjectDeadlinesAndFetchEachCourseOnlyOnce() = runTest {
+        val requests = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val api = object : MyGesApiService by RepositoryApi() {
+            override suspend fun courses(year: String) = jsonElement(
+                """{"result":[{"id":"a","name":"A","has_documents":true},{"id":"a","name":"A","has_documents":true}]}"""
+            )
+
+            override suspend fun nextProjectSteps(): JsonElement? {
+                requests.add("deadlines")
+                return null
+            }
+
+            override suspend fun courseFiles(rcId: String): JsonElement? {
+                requests.add("files:$rcId")
+                return null
+            }
+
+            override suspend fun syllabus(rcId: String): JsonElement? {
+                requests.add("syllabus:$rcId")
+                return null
+            }
+        }
+        val dao = RepositoryDao()
+        val repository = repository(createTempDir(), api, dao, RepositoryNotificationScheduler())
+
+        repository.syncAll(force = true, features = setOf(SyncFeature.Documents))
+
+        assertEquals(listOf("files:a", "syllabus:a"), requests.sorted())
+        assertTrue(dao.documentState.value.any { it.id == "project:project-1:file:project-doc-1" })
+    }
+
+    @Test
+    fun cancellationOfClassLookupNeverRetriesOrPublishesPartialDirectory() = runTest {
+        val cancellation = CancellationException("cancelled")
+        val api = object : MyGesApiService by RepositoryApi() {
+            override suspend fun classes(year: String) = jsonElement("""{"result":[{"puid":"class-1","name":"A"}]}""")
+            override suspend fun classStudents(puid: String): JsonElement = throw cancellation
+            override suspend fun classStudents(puid: String, year: String): JsonElement = error("Unexpected retry")
+        }
+        val dao = RepositoryDao()
+        val repository = repository(createTempDir(), api, dao, RepositoryNotificationScheduler())
+
+        val failure = runCatching { repository.syncAll(force = true, features = setOf(SyncFeature.Directory)) }
+            .exceptionOrNull()
+
+        assertTrue(failure is CancellationException)
+        assertEquals(null, dao.profileState.value)
+    }
+
     @Test
     fun syncAllPersistsRemotePayloadAndPurgesExpiredDocumentCache() = runTest {
         val cacheDir = createTempDir()
@@ -270,19 +524,16 @@ class OfflineFirstStudentDataRepositoryTest {
 
     @Test
     fun projectAndSyllabusHelpersMergeRemoteData() {
-        val repository = repository(createTempDir(), RepositoryApi(), RepositoryDao(), RepositoryNotificationScheduler())
         val base = Project("project", "", null, null, null, null, listOf(ProjectStep("one", "One", null, null)), 1)
         val upcoming = Project("project", "Project", "Course", "Group", "open", Instant.now(), listOf(ProjectStep("two", "Two", null, null)), 2, "2026", "course", listOf(ProjectGroup("group", "Group", listOf("Student"), true)))
         val added = upcoming.copy(id = "added")
 
-        with(repository) {
-            val merged = listOf(base).withNextProjectSteps(listOf(upcoming, added))
-            assertEquals(setOf("one", "two"), merged.first { it.id == "project" }.steps.map { it.id }.toSet())
-            assertEquals(setOf("project", "added"), merged.map { it.id }.toSet())
-            assertEquals(2, listOf(base, upcoming).mergeProjects().single().fileCount)
-            assertEquals(true, mergeGroups(emptyList(), upcoming.groups).single().isMine)
-            assertEquals("syllabus-course", syllabusDocuments(listOf(Course("course", "Course", null, "2026", null, "Text", 0))).single().id)
-        }
+        val merged = listOf(base).withNextProjectSteps(listOf(upcoming, added))
+        assertEquals(setOf("one", "two"), merged.first { it.id == "project" }.steps.map { it.id }.toSet())
+        assertEquals(setOf("project", "added"), merged.map { it.id }.toSet())
+        assertEquals(2, listOf(base, upcoming).mergeProjects().single().fileCount)
+        assertEquals(true, mergeGroups(emptyList(), upcoming.groups).single().isMine)
+        assertEquals("syllabus-course", syllabusDocuments(listOf(Course("course", "Course", null, "2026", null, "Text", 0))).single().id)
     }
 
     @Test
@@ -470,6 +721,21 @@ class OfflineFirstStudentDataRepositoryTest {
     }
 
     @Test
+    fun directoryKeepsClassAndRecoversPhotoFromTheFullStudentRecord() = runTest {
+        val api = RepositoryApi().apply {
+            classesJson = """{"result":[{"puid":"class-1","name":"3AL1"}]}"""
+            classStudentsJson = """{"result":[{"student_id":"s2","firstname":"Grace","name":"Hopper"}]}"""
+            studentsJson = """{"result":[{"student_id":"s2","firstname":"Grace","name":"Hopper","photo":{"href":"https://example.org/grace.jpg"}}]}"""
+        }
+        val dao = RepositoryDao()
+        val repository = repository(createTempDir(), api, dao, RepositoryNotificationScheduler())
+        repository.syncAll(force = true, features = setOf(SyncFeature.Directory))
+        val person = dao.directoryState.value.single { it.id.endsWith(":s2") }
+        assertEquals("3AL1", person.groupName)
+        assertEquals("https://example.org/grace.jpg", person.avatarUrl)
+    }
+
+    @Test
     fun directoryPopulatesGroupNameFromClassNameWhenMissing() = runTest {
         val api = RepositoryApi().apply {
             classesJson = """{"result":[{"puid":"class-1","name":"3AL1"}]}"""
@@ -555,6 +821,17 @@ class OfflineFirstStudentDataRepositoryTest {
             repository.downloadDocument(remoteDoc) {}
             verify { remoteBody.close() }
 
+            val updates = mutableListOf<Float?>()
+            api.downloadResponse = Response.success(
+                ByteArray(2 * 1024 * 1024).toResponseBody("application/pdf".toMediaType()),
+                rawResponse("https://example.com/large.pdf")
+            )
+            repository.downloadDocument(remoteDoc) { updates += it }
+            assertEquals(0f, updates.first())
+            assertEquals(1f, updates.last())
+            assertTrue(updates.size in 3..101)
+            assertTrue(updates.filterNotNull().zipWithNext().all { (left, right) -> left < right })
+
             val redirectBody = spyk("x".toResponseBody("application/pdf".toMediaType()))
             api.downloadResponse = Response.success(
                 redirectBody,
@@ -638,7 +915,8 @@ class OfflineFirstStudentDataRepositoryTest {
         api: MyGesApiService,
         dao: RepositoryDao,
         notificationScheduler: RepositoryNotificationScheduler,
-        settings: RepositorySettingsRepository = RepositorySettingsRepository()
+        settings: RepositorySettingsRepository = RepositorySettingsRepository(),
+        progress: StudentSyncProgress = StudentSyncProgress()
     ): OfflineFirstStudentDataRepository {
         val context = mockk<Context> {
             every { this@mockk.cacheDir } returns cacheDir
@@ -646,10 +924,11 @@ class OfflineFirstStudentDataRepositoryTest {
         }
         return OfflineFirstStudentDataRepository(
             context = context,
-            api = api,
-            dao = dao,
+            apiProvider = { api },
+            daoProvider = { dao },
             settingsRepository = settings,
-            notificationScheduler = notificationScheduler
+            notificationScheduler = notificationScheduler,
+            syncProgress = progress
         )
     }
 }
@@ -736,8 +1015,6 @@ private class RepositoryApi : MyGesApiService {
         )
     }
 
-    override suspend fun courseFile(rcId: String, ocId: String): JsonElement = jsonElement("""{"result":{}}""")
-
     override suspend fun syllabus(rcId: String): JsonElement = jsonElement(
         """{"result":{"syllabus_name":"Algorithms","detail_plan":"Detailed syllabus"}}"""
     )
@@ -760,8 +1037,6 @@ private class RepositoryApi : MyGesApiService {
         """{"result":[{"id":"$annualDocumentRemoteId","title":"Certificate","fileName":"certificate.pdf","extension":"pdf","year":"$academicYear","updatedAt":"2026-06-01T12:00:00Z"}]}"""
     )
 
-    override suspend fun annualDocument(id: String): JsonElement = jsonElement("""{"result":{}}""")
-
     override suspend fun projects(year: String): JsonElement = jsonElement(
         """{"result":[{"id":"project-1","name":"Project","courseName":"Algorithms","deadline":"2026-06-30T23:59:00Z","steps":[{"id":"step-1","title":"Submit","deadline":"2026-06-30T23:59:00Z"}],"project_files":[{"pf_id":"project-doc-1","pf_title":"Project brief","pf_file":"brief.pdf","extension":"pdf"}]}]}"""
     )
@@ -771,12 +1046,6 @@ private class RepositoryApi : MyGesApiService {
     )
 
     override suspend fun courseProjects(rcId: String): JsonElement = jsonElement("""{"result":[]}""")
-
-    override suspend fun projectGroup(
-        rcId: String,
-        projectId: String,
-        projectGroupId: String
-    ): JsonElement = jsonElement("""{"result":{}}""")
 
     override suspend fun practicals(year: String): JsonElement = jsonElement(
         """{"result":[{"id":"practical-1","name":"Lab","courseName":"Algorithms","start":"2026-06-13T08:00:00Z","end":"2026-06-13T10:00:00Z","room":"B201"}]}"""
@@ -848,12 +1117,19 @@ private class RepositoryDao : StudentDao() {
     val eventState = MutableStateFlow(emptyList<StudentEventEntity>())
 
     override fun observeProfile(): Flow<StudentProfileEntity?> = profileState
-    override fun observeAgenda(): Flow<List<AgendaEventEntity>> = agendaState
+    var fullHistoryReads = 0
+    override fun observeAgenda(): Flow<List<AgendaEventEntity>> = agendaState.also { fullHistoryReads++ }
+    override fun observeNextEvent(now: Long) = agendaState.map { events ->
+        events.filter { it.endsAtEpochMillis > now }.minByOrNull { it.startsAtEpochMillis }
+    }
+    override fun observeLatestAbsence() = absenceState.map { rows -> rows.maxByOrNull { it.startsAtEpochMillis } }
     override fun observeGrades(): Flow<List<GradeEntity>> = gradeState
-    override fun observeAbsences(): Flow<List<AbsenceEntity>> = absenceState
+    override fun observeAbsences(): Flow<List<AbsenceEntity>> = absenceState.also { fullHistoryReads++ }
     override fun observeCourses(): Flow<List<CourseEntity>> = courseState
     override fun observeProjects(): Flow<List<ProjectEntity>> = projectState
-    override fun observeProjectGroups(): Flow<List<ProjectGroupEntity>> = projectGroupState
+    override fun observeProjectGroups(): Flow<List<ProjectGroupEntity>> = projectGroupState.also { fullHistoryReads++ }
+    override fun observeGroupsForProjects(ids: List<String>) =
+        projectGroupState.map { groups -> groups.filter { it.projectId in ids } }
     override fun observeProjectSteps(): Flow<List<ProjectStepEntity>> = projectStepState
     override fun observePracticals(): Flow<List<PracticalEntity>> = practicalState
     override fun observeDocuments(): Flow<List<AcademicDocumentEntity>> = documentState
@@ -867,6 +1143,8 @@ private class RepositoryDao : StudentDao() {
     override suspend fun documentIds(): List<String> = documentState.value.map { it.id }
     override suspend fun profile(): StudentProfileEntity? = profileState.value
     override suspend fun agenda(): List<AgendaEventEntity> = agendaState.value
+    override suspend fun agendaWindow(start: Long, end: Long) =
+        agendaState.value.filter { it.endsAtEpochMillis >= start && it.startsAtEpochMillis <= end }
     override suspend fun grades(): List<GradeEntity> = gradeState.value
     override suspend fun absences(): List<AbsenceEntity> = absenceState.value
     override suspend fun courses(): List<CourseEntity> = courseState.value
@@ -999,6 +1277,7 @@ private class RepositorySettingsRepository : SettingsRepository {
     override suspend fun setAgendaNotificationsEnabled(enabled: Boolean) = Unit
     override suspend fun setProjectNotificationsEnabled(enabled: Boolean) = Unit
     override suspend fun setDocumentNotificationsEnabled(enabled: Boolean) = Unit
+    override suspend fun updateDisplay(transform: (DisplayOptions) -> DisplayOptions) = Unit
     override suspend fun setThemeMode(themeMode: com.elg.studly.domain.model.ThemeMode) = Unit
     override suspend fun setDynamicColorEnabled(enabled: Boolean) = Unit
     override suspend fun setAgendaColorMode(mode: com.elg.studly.domain.model.AgendaColorMode) = Unit

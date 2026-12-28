@@ -4,6 +4,7 @@ import android.content.res.Configuration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
+import com.elg.studly.domain.model.AgendaEvent
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.LocalDate
@@ -11,6 +12,9 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
+
+internal fun List<AgendaEvent>.byStartDate(zone: ZoneId): Map<LocalDate, List<AgendaEvent>> =
+    groupBy { it.startsAt.atZone(zone).toLocalDate() }
 
 @Composable
 fun formatInstant(value: Instant?): String {

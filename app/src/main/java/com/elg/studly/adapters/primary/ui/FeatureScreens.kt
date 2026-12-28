@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,7 +29,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.border
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -39,19 +40,16 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.EventBusy
+import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Error
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.BugReport
-import androidx.compose.material.icons.rounded.Lightbulb
-import com.elg.studly.BuildConfig
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.UploadFile
@@ -72,7 +70,6 @@ import android.net.Uri
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.core.content.FileProvider
 import java.io.File
@@ -107,28 +104,31 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -139,17 +139,20 @@ import com.elg.studly.adapters.primary.viewmodel.StudentViewModel
 import com.elg.studly.domain.model.Absence
 import com.elg.studly.domain.model.AcademicDocument
 import com.elg.studly.domain.model.AgendaColorMode
+import com.elg.studly.domain.model.AgendaMode
 import com.elg.studly.domain.model.AgendaEvent
 import com.elg.studly.domain.model.CalendarAccount
 import com.elg.studly.domain.model.Course
 import com.elg.studly.domain.model.DashboardSummary
 import com.elg.studly.domain.model.DirectoryPerson
-import com.elg.studly.domain.model.DirectoryRole
+import com.elg.studly.domain.model.DisplayOptions
 import com.elg.studly.domain.model.AcademicEvaluation
 import com.elg.studly.domain.model.AcademicStatus
 import com.elg.studly.domain.model.WarningType
 import com.elg.studly.domain.model.evaluateAcademicRules
 import com.elg.studly.domain.model.Grade
+import com.elg.studly.ui.theme.passingGrade
+import com.elg.studly.ui.theme.agendaBackground
 import com.elg.studly.domain.model.combineCcExam
 import com.elg.studly.domain.model.mainGrades
 import com.elg.studly.domain.model.NewsItem
@@ -159,20 +162,14 @@ import com.elg.studly.domain.model.Project
 import com.elg.studly.domain.model.ProjectGroup
 import com.elg.studly.domain.model.ProjectMessage
 import com.elg.studly.domain.model.ProjectStep
-import com.elg.studly.domain.model.ThemeMode
 import com.elg.studly.domain.model.UserSettings
 import com.elg.studly.domain.model.REMINDER_LEAD_CHOICES
+import com.elg.studly.application.usecase.SyncPhase
 import com.elg.studly.domain.model.SyncFeature
 import androidx.compose.material3.Slider
 import kotlin.math.roundToInt
-import com.elg.studly.domain.model.progress
-import com.elg.studly.domain.model.isToeicExcluded
-import com.elg.studly.domain.model.isExcludedFromAverage
-import com.elg.studly.domain.model.isNotCounted
 import com.elg.studly.domain.model.toGradeSummary
 import com.elg.studly.domain.model.isPerfectScore
-import com.elg.studly.domain.model.getGradeLetterFromValue
-import com.elg.studly.domain.model.getEstimationRangeFromLetter
 import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -184,7 +181,6 @@ import kotlin.random.Random
 import coil.compose.AsyncImage
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.FormatStyle
 
@@ -198,6 +194,8 @@ fun DashboardScreen(
     val settingsState by settingsViewModel.state.collectAsStateWithLifecycle()
     val showGradeLetters = settingsState.settings?.showGradeLetters == true
     val estimateGrades = settingsState.settings?.estimateGrades == true
+    val display = settingsState.settings?.display
+    val gradesVisible = display?.hideDashboardGrades == false
     var selectedEvent by remember { mutableStateOf<AgendaEvent?>(null) }
 
     selectedEvent?.let { event ->
@@ -218,22 +216,37 @@ fun DashboardScreen(
         dashboard.profile?.let { profile ->
             item {
                 DataCard {
-                    StudentAvatar(
-                        avatarUrl = profile.avatarUrl,
-                        displayName = profile.displayName,
-                        modifier = Modifier.size(72.dp)
-                    )
-                    Text(
-                        text = profile.displayName.orUntitled(),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        StudentAvatar(profile.avatarUrl, profile.displayName, Modifier.size(56.dp))
+                        Text(
+                            text = profile.displayName.orUntitled(),
+                            modifier = Modifier.weight(1f).semantics { heading() },
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                     LabelValue(R.string.profile_email, profile.email.orEmpty())
                     LabelValue(R.string.profile_school, profile.school.orEmpty())
                     LabelValue(R.string.profile_program, profile.program.orEmpty())
                     LabelValue(R.string.profile_year, profile.academicYear.orEmpty())
                 }
             }
+        }
+        if (state.syncPhase == SyncPhase.Initial) {
+            dashboard.nextEvent?.let { event ->
+                item { Text(stringResource(R.string.dashboard_next_course)) }
+                item { AgendaEventCard(event, compact = display?.compactAgenda == true) }
+            }
+            if (gradesVisible && dashboard.latestGrades.isNotEmpty()) {
+                item { Text(stringResource(R.string.dashboard_latest_grades)) }
+                items(dashboard.latestGrades, key = { it.id }) { grade ->
+                    GradeCard(grade, showGradeLetters, estimateGrades, compact = display?.compactGrades == true)
+                }
+            }
+            return@FeatureStateContent
         }
         item {
             Row(
@@ -243,6 +256,7 @@ fun DashboardScreen(
             ) {
                 Text(
                     text = stringResource(R.string.dashboard_next_course),
+                    modifier = Modifier.weight(1f).semantics { heading() },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -264,7 +278,11 @@ fun DashboardScreen(
             }
         }
         item {
-            dashboard.nextEvent?.let { AgendaEventCard(it, onOpen = { selectedEvent = it }) }
+            dashboard.nextEvent?.let { event ->
+                AgendaEventCard(event, compact = display?.compactAgenda == true) {
+                    selectedEvent = event
+                }
+            }
                 ?: CompactCard { Text(stringResource(R.string.dashboard_no_next_course)) }
         }
         item {
@@ -275,10 +293,11 @@ fun DashboardScreen(
             ) {
                 Text(
                     text = stringResource(R.string.dashboard_latest_grades),
+                    modifier = Modifier.weight(1f).semantics { heading() },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
-                dashboard.latestGrades.firstOrNull()?.period?.let { period ->
+                dashboard.latestGrades.firstOrNull()?.takeIf { gradesVisible }?.period?.let { period ->
                     IconButton(
                         onClick = {
                             viewModel.navigateToGradesPeriod(period)
@@ -294,7 +313,13 @@ fun DashboardScreen(
                 }
             }
         }
-        if (dashboard.latestGrades.isEmpty()) {
+        if (!gradesVisible) {
+            item {
+                TextButton(onClick = { onNavigateToTab("grades") }) {
+                    Text(stringResource(R.string.dashboard_open_grades))
+                }
+            }
+        } else if (dashboard.latestGrades.isEmpty()) {
             item { CompactCard { Text(stringResource(R.string.grades_empty_title)) } }
         } else {
             items(dashboard.latestGrades, key = { it.id }) { grade ->
@@ -302,6 +327,7 @@ fun DashboardScreen(
                     grade = grade,
                     showGradeLetters = showGradeLetters,
                     estimateGrades = estimateGrades,
+                    compact = display?.compactGrades == true,
                     onOpen = {
                         grade.period?.let { period ->
                             viewModel.navigateToGradesPeriod(period)
@@ -319,6 +345,7 @@ fun DashboardScreen(
             ) {
                 Text(
                     text = stringResource(R.string.dashboard_recent_absences),
+                    modifier = Modifier.weight(1f).semantics { heading() },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -360,6 +387,7 @@ fun DashboardScreen(
             ) {
                 Text(
                     text = stringResource(R.string.dashboard_due_projects),
+                    modifier = Modifier.weight(1f).semantics { heading() },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -383,12 +411,8 @@ fun DashboardScreen(
                         ?: project.steps.mapNotNull { it.deadline }.filter { it.isAfter(now) }.minOrNull()
                 }
                 CompactCard(modifier = Modifier.clickable { onNavigateToTab("projects?id=${project.id}") }) {
-                    Text(
-                        text = project.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    LabelValue(R.string.projects_deadline, formatInstant(nextDeadline))
+                    CardHeading(project.name, Icons.Rounded.Work, actionable = true)
+                    ProjectDeadline(nextDeadline)
                 }
             }
         }
@@ -417,7 +441,9 @@ fun AgendaScreen(
     val scope = rememberCoroutineScope()
     val syncDoneMessage = stringResource(R.string.agenda_sync_done)
     val exportTitle = stringResource(R.string.agenda_export_title)
-    var selectedMode by remember { mutableStateOf(AgendaMode.Grid) }
+    var modeOverride by remember { mutableStateOf<AgendaMode?>(null) }
+    val selectedMode = modeOverride ?: settingsState.settings?.display?.agendaMode ?: AgendaMode.Grid
+    val compactAgenda = settingsState.settings?.display?.compactAgenda == true
     var selectedDate by remember { mutableStateOf(LocalDate.now()) }
     var selectedEvent by remember { mutableStateOf<AgendaEvent?>(null) }
     var showCalendarPicker by remember { mutableStateOf(false) }
@@ -462,7 +488,7 @@ fun AgendaScreen(
             if (event != null) {
                 selectedDate = event.startsAt.atZone(ZoneId.systemDefault()).toLocalDate()
                 selectedEvent = event
-                selectedMode = AgendaMode.Week7
+                modeOverride = AgendaMode.Week7
             }
         }
     }
@@ -470,7 +496,7 @@ fun AgendaScreen(
     LaunchedEffect(viewModel) {
         viewModel.agendaDateToNavigate.collect { targetDate ->
             selectedDate = targetDate
-            selectedMode = AgendaMode.Week7
+            modeOverride = AgendaMode.Week7
         }
     }
 
@@ -479,9 +505,8 @@ fun AgendaScreen(
             android.widget.Toast.makeText(context, syncDoneMessage, android.widget.Toast.LENGTH_SHORT).show()
         }
     }
-    val daysWithEvents = remember(state.data) {
-        state.data.map { it.startsAt.atZone(ZoneId.systemDefault()).toLocalDate() }.toSet()
-    }
+    val zone = ZoneId.systemDefault()
+    val eventsByDay = remember(state.data, zone) { state.data.byStartDate(zone) }
     val calendarLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
         if (grants.values.all { it }) {
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -503,140 +528,52 @@ fun AgendaScreen(
     ) { events ->
         
         item {
-            AgendaModeSelector(selectedMode) { selectedMode = it }
-        }
-
-        if (!calendarConnected) {
-            item {
-                Button(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        if (context.hasCalendarPermissions()) {
-                            connectCalendar()
-                        } else {
-                            connectLauncher.launch(arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR))
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Rounded.CalendarMonth, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.agenda_connect_google))
-                }
-            }
-        }
-
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        if (context.hasCalendarPermissions()) {
-                            viewModel.syncAgendaToCalendar(events)
-                        } else {
-                            calendarLauncher.launch(arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR))
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Rounded.CalendarMonth, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.agenda_sync_calendar))
-                }
-                
-                OutlinedButton(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        scope.launch {
-                            val uri = runCatching {
-                                withContext(Dispatchers.IO) {
-                                    val icsString = events.toIcsString()
-                                    val directory = File(context.cacheDir, "calendar").apply { mkdirs() }
-                                    val file = File(directory, "agenda.ics")
-                                    file.writeText(icsString)
-                                    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                                }
-                            }.getOrNull() ?: return@launch
-                            runCatching {
-                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/calendar"
-                                    putExtra(Intent.EXTRA_STREAM, uri)
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }
-                                context.startActivity(Intent.createChooser(intent, exportTitle))
-                            }
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Rounded.Download, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.agenda_sync_calendar_export))
-                }
-            }
-        }
-        
-        if (selectedMode != AgendaMode.List) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = {
-                            selectedDate = when (selectedMode) {
-                                AgendaMode.Day -> selectedDate.minusDays(1)
-                                AgendaMode.Grid, AgendaMode.Week7 -> selectedDate.minusWeeks(1)
-                                AgendaMode.Month -> selectedDate.minusMonths(1)
-                                else -> selectedDate
-                            }
-                        }
-                    ) {
-                        Icon(Icons.Rounded.ArrowBack, contentDescription = stringResource(R.string.cd_previous))
+            AgendaToolbar(
+                mode = selectedMode,
+                date = selectedDate,
+                showWeekNumber = settingsState.settings?.display?.showWeekNumber == true,
+                connected = calendarConnected,
+                onMode = { modeOverride = it },
+                onDate = { selectedDate = it },
+                onConnect = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    if (context.hasCalendarPermissions()) {
+                        connectCalendar()
+                    } else {
+                        connectLauncher.launch(arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR))
                     }
-                    
-                    val headerText = when (selectedMode) {
-                        AgendaMode.Day -> formatDate(selectedDate)
-                        AgendaMode.Grid, AgendaMode.Week7 -> {
-                            val startOfWeek = selectedDate.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
-                            val endDay = when (selectedMode) {
-                                AgendaMode.Grid -> 5
-                                else -> 6
-                            }
-                            val endOfWeek = startOfWeek.plusDays(endDay.toLong())
-                            "${formatDate(startOfWeek)} - ${formatDate(endOfWeek)}"
-                        }
-                        AgendaMode.Month -> {
-                            val formatter = DateTimeFormatter.ofPattern("MMMM yyyy", currentJavaLocale())
-                            selectedDate.format(formatter).replaceFirstChar { it.uppercase() }
-                        }
-                        else -> ""
+                },
+                onSync = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    if (context.hasCalendarPermissions()) {
+                        viewModel.syncAgendaToCalendar(events)
+                    } else {
+                        calendarLauncher.launch(arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR))
                     }
-                    
-                    Text(
-                        text = headerText,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    
-                    IconButton(
-                        onClick = {
-                            selectedDate = when (selectedMode) {
-                                AgendaMode.Day -> selectedDate.plusDays(1)
-                                AgendaMode.Grid, AgendaMode.Week7 -> selectedDate.plusWeeks(1)
-                                AgendaMode.Month -> selectedDate.plusMonths(1)
-                                else -> selectedDate
+                },
+                onExport = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    scope.launch {
+                        val uri = runCatching {
+                            withContext(Dispatchers.IO) {
+                                val icsString = events.toIcsString()
+                                val directory = File(context.cacheDir, "calendar").apply { mkdirs() }
+                                val file = File(directory, "agenda.ics")
+                                file.writeText(icsString)
+                                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
                             }
+                        }.getOrNull() ?: return@launch
+                        runCatching {
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/calendar"
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(Intent.createChooser(intent, exportTitle))
                         }
-                    ) {
-                        Icon(Icons.Rounded.ArrowForward, contentDescription = stringResource(R.string.cd_next))
                     }
                 }
-            }
+            )
         }
         
         when (selectedMode) {
@@ -646,6 +583,7 @@ fun AgendaScreen(
                     AgendaWeekGrid(
                         weekStart = startOfWeek,
                         events = events,
+                        display = settingsState.settings?.display ?: DisplayOptions(),
                         colorMode = settingsState.settings?.agendaColorMode ?: AgendaColorMode.Course,
                         onOpen = { ev -> selectedEvent = ev }
                     )
@@ -658,19 +596,21 @@ fun AgendaScreen(
                     items(events, key = { it.id }) { event ->
                         AgendaEventCard(
                             event = event,
+                            compact = compactAgenda,
                             onOpen = { selectedEvent = event }
                         )
                     }
                 }
             }
             AgendaMode.Day -> {
-                val dayEvents = events.filter { it.startsAt.atZone(ZoneId.systemDefault()).toLocalDate() == selectedDate }
+                val dayEvents = eventsByDay[selectedDate].orEmpty()
                 if (dayEvents.isEmpty()) {
                     item { CompactCard { Text(stringResource(R.string.agenda_filter_empty)) } }
                 } else {
                     items(dayEvents, key = { it.id }) { event ->
                         AgendaEventCard(
                             event = event,
+                            compact = compactAgenda,
                             onOpen = { selectedEvent = event }
                         )
                     }
@@ -683,7 +623,7 @@ fun AgendaScreen(
                 
                 var hasAnyEvent = false
                 daysList.forEach { day ->
-                    val dayEvents = events.filter { it.startsAt.atZone(ZoneId.systemDefault()).toLocalDate() == day }
+                    val dayEvents = eventsByDay[day].orEmpty()
                     if (dayEvents.isNotEmpty()) {
                         hasAnyEvent = true
                         item {
@@ -698,6 +638,7 @@ fun AgendaScreen(
                         items(dayEvents, key = { it.id }) { event ->
                             AgendaEventCard(
                                 event = event,
+                                compact = compactAgenda,
                                 onOpen = { selectedEvent = event }
                             )
                         }
@@ -711,12 +652,12 @@ fun AgendaScreen(
                 item {
                     MonthCalendarGrid(
                         selectedDate = selectedDate,
-                        daysWithEvents = daysWithEvents,
+                        daysWithEvents = eventsByDay.keys,
                         onDaySelected = { selectedDate = it }
                     )
                 }
                 
-                val dayEvents = events.filter { it.startsAt.atZone(ZoneId.systemDefault()).toLocalDate() == selectedDate }
+                val dayEvents = eventsByDay[selectedDate].orEmpty()
                 if (dayEvents.isNotEmpty()) {
                     item {
                         Text(
@@ -730,6 +671,7 @@ fun AgendaScreen(
                     items(dayEvents, key = { it.id }) { event ->
                         AgendaEventCard(
                             event = event,
+                            compact = compactAgenda,
                             onOpen = { selectedEvent = event }
                         )
                     }
@@ -749,13 +691,6 @@ fun AgendaScreen(
     }
 }
 
-private const val PRIVACY_POLICY_URL = "https://github.com/Erwanlg0/Myges-Mobile/blob/main/PRIVACY.MD"
-private const val SOURCE_CODE_URL = "https://github.com/Erwanlg0/Myges-Mobile"
-private const val LICENSES_URL = "https://github.com/Erwanlg0/Myges-Mobile/blob/main/THIRD_PARTY_LICENSES.md"
-private const val SUPPORT_EMAIL = "erwan.luce.guedon@gmail.com"
-private const val GITHUB_ISSUES_BUG_URL = "https://github.com/Erwanlg0/Myges-Mobile/issues/new?labels=bug"
-private const val GITHUB_ISSUES_FEATURE_URL = "https://github.com/Erwanlg0/Myges-Mobile/issues/new?labels=enhancement"
-
 private val ACADEMIC_YEAR_REGEX = Regex("\\d{4}\\s*-\\s*\\d{4}")
 private val SEMESTER_REGEX = Regex("Semestre\\s*\\d+", RegexOption.IGNORE_CASE)
 private val FOUR_DIGITS_REGEX = Regex("\\d{4}")
@@ -771,6 +706,7 @@ fun GradesScreen(
     val settingsState by settingsViewModel.state.collectAsStateWithLifecycle()
     val showGradeLetters = settingsState.settings?.showGradeLetters == true
     val estimateGrades = settingsState.settings?.estimateGrades == true
+    val compactGrades = settingsState.settings?.display?.compactGrades == true
     var selectedGrade by remember { mutableStateOf<Grade?>(null) }
     val context = LocalContext.current
     val simulationPrefs = remember(context) {
@@ -834,10 +770,12 @@ fun GradesScreen(
     val hasBlocks = remember(blockAssignments) { blockAssignments.values.any { it.isNotBlank() } }
     LaunchedEffect(hasBlocks) { if (!hasBlocks) groupByBlock = false }
 
-    val displayedGrades = remember(gradesList, selectedYear, selectedSemester, simulationMode, simulatedValues, extraCcCounts) {
+    var annualReview by rememberSaveable { mutableStateOf(false) }
+    val activeSemester = selectedSemester.takeUnless { groupByBlock || annualReview }
+    val displayedGrades = remember(gradesList, selectedYear, activeSemester, simulationMode, simulatedValues, extraCcCounts) {
         val filtered = gradesList.filter { grade ->
             (selectedYear == null || grade.academicYearLabel() == selectedYear) &&
-                (selectedSemester == null || grade.semesterLabel() == selectedSemester)
+                (activeSemester == null || grade.semesterLabel() == activeSemester)
         }
         if (simulationMode) {
             filtered.withSimulatedValues(simulatedValues)
@@ -848,19 +786,10 @@ fun GradesScreen(
     }
     val mainGrades = remember(displayedGrades) { displayedGrades.mainGrades() }
     
-    val blockMainGrades = remember(gradesList, selectedYear, simulationMode, simulatedValues, extraCcCounts) {
-        val yearGrades = gradesList.filter { selectedYear == null || it.academicYearLabel() == selectedYear }
-        val yearDisplayed = if (simulationMode) {
-            yearGrades.withSimulatedValues(simulatedValues)
-                .withRecomputedMainGrades(simulatedValues.keys, simulatedValues, extraCcCounts)
-        } else {
-            yearGrades
-        }
-        yearDisplayed.mainGrades()
-    }
-
     LaunchedEffect(viewModel) {
         viewModel.gradesPeriodToNavigate.collect { targetPeriod ->
+            annualReview = false
+            groupByBlock = false
             selectedYear = targetPeriod.academicYearLabel()
             selectedSemester = targetPeriod.semesterLabel()
         }
@@ -911,7 +840,7 @@ fun GradesScreen(
                 saveExtraCcCounts(simulationPrefs, updatedCounts)
             },
             onDeleteCc = { ccId ->
-                val updatedValues = simulatedValues - ccId
+                val updatedValues = simulatedValues.removeSimulatedCc(courseId, ccId, extraCount)
                 simulatedValues = updatedValues
                 if (extraCount > 0) {
                     val updatedCounts = extraCcCounts + (courseId to (extraCount - 1))
@@ -955,169 +884,73 @@ fun GradesScreen(
         emptyBody = R.string.grades_empty_body,
         onRetry = { viewModel.refresh(SyncFeature.Grades) }
     ) { _ ->
+        item { GradeSections(annualReview) { annualReview = it } }
         if (years.isNotEmpty()) {
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    var yearExpanded by remember { mutableStateOf(false) }
-                    Box(modifier = Modifier.weight(1f)) {
-                        CompactCard(
-                            modifier = Modifier.clickable { yearExpanded = true }
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = selectedYear ?: stringResource(R.string.common_all),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Icon(Icons.Rounded.ArrowDropDown, contentDescription = null)
-                            }
-                        }
-                        DropdownMenu(
-                            expanded = yearExpanded,
-                            onDismissRequest = { yearExpanded = false }
-                        ) {
-                            (listOf(null) + years).forEach { year ->
-                                DropdownMenuItem(
-                                    text = { Text(year ?: stringResource(R.string.common_all)) },
-                                    onClick = {
-                                        selectedYear = year
-                                        selectedSemester = null
-                                        yearExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                    
-                    if (!groupByBlock) {
-                        var semesterExpanded by remember { mutableStateOf(false) }
-                        Box(modifier = Modifier.weight(1f)) {
-                            CompactCard(
-                                modifier = Modifier.clickable { semesterExpanded = true }
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = selectedSemester ?: stringResource(R.string.common_all),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null)
-                                }
-                            }
-                            DropdownMenu(
-                                expanded = semesterExpanded,
-                                onDismissRequest = { semesterExpanded = false }
-                            ) {
-                                (listOf(null) + semesters).forEach { semester ->
-                                    DropdownMenuItem(
-                                        text = { Text(semester ?: stringResource(R.string.common_all)) },
-                                        onClick = {
-                                            selectedSemester = semester
-                                            semesterExpanded = false
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+                StudyPeriod(
+                    years, selectedYear, semesters.takeUnless { groupByBlock || annualReview }, selectedSemester,
+                    onYear = {
+                        selectedYear = it
+                        selectedSemester = null
+                    },
+                    onSemester = { selectedSemester = it }
+                )
             }
         }
-
-        item { GradeSummaryCard(mainGrades, displayedGrades) }
         item {
-            val academicEvaluation = remember(blockMainGrades, blockAssignments, mandatoryCourses) {
-                blockMainGrades.evaluateAcademicRules(blockAssignments, mandatoryCourses)
-            }
-            GradeAcademicRulesCard(
-                evaluation = academicEvaluation,
-                enabled = academicRulesEnabled,
-                onToggle = { enabled ->
-                    academicRulesEnabled = enabled
-                    simulationPrefs.edit().putBoolean("academic_rules_enabled", enabled).apply()
+            GradeSummaryCard(mainGrades, displayedGrades, settingsState.settings?.display ?: DisplayOptions(), simulationMode)
+        }
+        item {
+            GradeSimulationControl(
+                enabled = simulationMode,
+                onToggle = {
+                    simulationMode = it
+                    simulationPrefs.edit().putBoolean("enabled", it).apply()
+                },
+                onReset = {
+                    simulatedValues = emptyMap()
+                    extraCcCounts = emptyMap()
+                    blockAssignments = emptyMap()
+                    mandatoryCourses = emptySet()
+                    clearGradeSimulations(simulationPrefs)
+                    simulationResetVersion++
                 }
             )
         }
-        if (!groupByBlock && blockAssignments.isNotEmpty()) {
-            item { GradeBlockAveragesCard(mainGrades, blockAssignments) }
-        }
-        item {
-            DataCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(R.string.grades_simulation_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Button(
-                        onClick = {
-                            simulationMode = !simulationMode
-                            simulationPrefs.edit().putBoolean("enabled", simulationMode).apply()
-                        }
-                    ) {
-                        Text(stringResource(if (simulationMode) R.string.grades_real_mode else R.string.grades_simulation_mode))
-                    }
+        if (annualReview) {
+            item {
+                val academicEvaluation = remember(mainGrades, blockAssignments, mandatoryCourses) {
+                    mainGrades.evaluateAcademicRules(blockAssignments, mandatoryCourses)
                 }
-                if (simulationMode) {
-                    TextButton(
-                        onClick = {
-                            simulatedValues = emptyMap()
-                            extraCcCounts = emptyMap()
-                            blockAssignments = emptyMap()
-                            mandatoryCourses = emptySet()
-                            clearGradeSimulations(simulationPrefs)
-                            simulationResetVersion++
-                        },
-                        modifier = Modifier.align(Alignment.End)
-                    ) {
-                        Text(stringResource(R.string.grades_simulation_reset))
+                GradeAcademicRulesCard(
+                    evaluation = academicEvaluation,
+                    enabled = academicRulesEnabled,
+                    onToggle = { enabled ->
+                        academicRulesEnabled = enabled
+                        simulationPrefs.edit().putBoolean("academic_rules_enabled", enabled).apply()
                     }
-                }
+                )
             }
+            if (blockAssignments.isNotEmpty()) {
+                item { GradeBlockAveragesCard(mainGrades, blockAssignments) }
+            }
+            return@FeatureStateContent
         }
-        
         if (hasBlocks) {
             item {
                 fun setGroupByBlock(value: Boolean) {
                     groupByBlock = value
                     simulationPrefs.edit().putBoolean("group_by_block", value).apply()
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = !groupByBlock,
-                        onClick = { setGroupByBlock(false) },
-                        label = { Text(stringResource(R.string.grades_group_semester)) }
-                    )
-                    FilterChip(
-                        selected = groupByBlock,
-                        onClick = { setGroupByBlock(true) },
-                        label = { Text(stringResource(R.string.grades_group_block)) }
-                    )
-                }
+                StudySections(
+                    listOf(R.string.grades_group_semester, R.string.grades_group_block),
+                    if (groupByBlock) R.string.grades_group_block else R.string.grades_group_semester
+                ) { setGroupByBlock(it == R.string.grades_group_block) }
             }
         }
 
         if (groupByBlock) {
-            val grouped = blockMainGrades.groupBy { blockAssignments[it.blockKey()]?.takeIf(String::isNotBlank) }
+            val grouped = mainGrades.groupBy { blockAssignments[it.blockKey()]?.takeIf(String::isNotBlank) }
             val orderedBlocks = grouped.keys.filterNotNull()
                 .sortedWith(compareBy<String> { it.toIntOrNull() ?: Int.MAX_VALUE }.thenBy { it })
             orderedBlocks.forEach { block ->
@@ -1130,6 +963,7 @@ fun GradesScreen(
                         grade = grade,
                         showGradeLetters = showGradeLetters,
                         estimateGrades = estimateGrades,
+                        compact = compactGrades,
                         onOpen = { selectedGrade = grade }
                     )
                 }
@@ -1143,6 +977,7 @@ fun GradesScreen(
                         grade = grade,
                         showGradeLetters = showGradeLetters,
                         estimateGrades = estimateGrades,
+                        compact = compactGrades,
                         onOpen = { selectedGrade = grade }
                     )
                 }
@@ -1153,6 +988,7 @@ fun GradesScreen(
                     grade = grade,
                     showGradeLetters = showGradeLetters,
                     estimateGrades = estimateGrades,
+                    compact = compactGrades,
                     onOpen = { selectedGrade = grade }
                 )
             }
@@ -1222,46 +1058,36 @@ fun AbsencesScreen(
     highlightedAbsenceId: String? = null
 ) {
     val state by viewModel.absences.collectAsStateWithLifecycle()
-    val coursesState by viewModel.courses.collectAsStateWithLifecycle()
-    val gradesState by viewModel.grades.collectAsStateWithLifecycle()
-    
-    val absencesList = state.data.orEmpty()
+    AbsencesContent(state, highlightedAbsenceId, viewModel.absencesPeriodToNavigate) {
+        viewModel.refresh(SyncFeature.Absences)
+    }
+}
 
-    val coursesList = coursesState.data.orEmpty()
-    val gradesList = gradesState.data.orEmpty()
-
-    val years = remember(absencesList, coursesList, gradesList) {
-        (absencesList.map { it.academicYearLabel() } +
-            coursesList.mapNotNull { it.academicYearLabel() } +
-            gradesList.mapNotNull { it.academicYearLabel().takeIf(String::isNotBlank) })
-            .filter { it.isNotBlank() }
+@Composable
+internal fun AbsencesContent(
+    state: FeatureUiState<List<Absence>>,
+    highlightedAbsenceId: String?,
+    navigation: Flow<String>,
+    onRetry: () -> Unit
+) {
+    val absencesList = state.data
+    val years = remember(absencesList) {
+        absencesList.map { it.academicYearLabel() }.distinct().sortedDescending()
+    }
+    var selectedYear by remember(years) { mutableStateOf(years.firstOrNull()) }
+    var selectedJustified by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val semesters = remember(absencesList, selectedYear) {
+        absencesList.filter { selectedYear == null || it.academicYearLabel() == selectedYear }
+            .mapNotNull { it.semesterLabel() }
             .distinct()
-            .sortedDescending()
+            .sortedWith { a, b -> comparePeriods(b, a) }
     }
-    var selectedYear by remember(years) {
-        mutableStateOf(years.firstOrNull())
-    }
-    val semesters = remember(absencesList, coursesList, gradesList, selectedYear) {
-        (absencesList.filter { selectedYear == null || it.academicYearLabel() == selectedYear }.mapNotNull { it.semesterLabel() } +
-            coursesList.filter { selectedYear == null || it.academicYearLabel() == selectedYear }.mapNotNull { it.semesterLabel() } +
-            gradesList.filter { selectedYear == null || it.academicYearLabel() == selectedYear }.mapNotNull { it.semesterLabel() })
-            .filter { it.isNotBlank() }
-            .distinct()
-            .sortedWith { p1, p2 -> comparePeriods(p2, p1) }
-    }
-    var selectedSemester by remember(selectedYear, semesters) {
-        mutableStateOf<String?>(null)
-    }
-    var selectedJustified by remember { mutableStateOf<Boolean?>(null) }
+    var selectedSemester by remember { mutableStateOf<String?>(null) }
+    val activeSemester = selectedSemester?.takeIf { it in semesters }
 
-    val statusLabel = when (selectedJustified) {
-        true -> stringResource(R.string.absences_justified)
-        false -> stringResource(R.string.absences_unjustified)
-        null -> stringResource(R.string.common_all)
-    }
-
-    LaunchedEffect(viewModel) {
-        viewModel.absencesPeriodToNavigate.collect { targetPeriodOrYear ->
+    LaunchedEffect(navigation) {
+        navigation.collect { targetPeriodOrYear ->
+            selectedJustified = null
             selectedYear = targetPeriodOrYear.academicYearLabel()
             selectedSemester = targetPeriodOrYear.semesterLabel()
         }
@@ -1271,6 +1097,7 @@ fun AbsencesScreen(
         if (!highlightedAbsenceId.isNullOrBlank()) {
             val absence = absencesList.firstOrNull { it.id == highlightedAbsenceId }
             if (absence != null) {
+                selectedJustified = null
                 selectedYear = absence.academicYearLabel()
                 selectedSemester = absence.semesterLabel()
             }
@@ -1282,188 +1109,56 @@ fun AbsencesScreen(
         empty = List<Absence>::isEmpty,
         emptyTitle = R.string.absences_empty_title,
         emptyBody = R.string.absences_empty_body,
-        onRetry = { viewModel.refresh(SyncFeature.Absences) }
+        onRetry = onRetry
     ) { absences ->
-        val filteredAbsences = absences.filter { absence ->
+        val period = absences.filter { absence ->
             (selectedYear == null || absence.academicYearLabel() == selectedYear) &&
-                (selectedSemester == null || absence.semesterLabel() == selectedSemester) &&
-                (selectedJustified == null || absence.justified == selectedJustified)
+                (activeSemester == null || absence.semesterLabel() == activeSemester)
         }
-
+        val filteredAbsences = period.filter { selectedJustified == null || it.justified == selectedJustified }
         if (years.isNotEmpty()) {
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    var yearExpanded by remember { mutableStateOf(false) }
-                    Box(modifier = Modifier.weight(1f)) {
-                        CompactCard(
-                            modifier = Modifier.clickable { yearExpanded = true }
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = selectedYear ?: stringResource(R.string.common_all),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Icon(
-                                    imageVector = Icons.Rounded.ArrowDropDown,
-                                    contentDescription = null
-                                )
-                            }
-                        }
-                        DropdownMenu(
-                            expanded = yearExpanded,
-                            onDismissRequest = { yearExpanded = false }
-                        ) {
-                            (listOf(null) + years).forEach { year ->
-                                DropdownMenuItem(
-                                    text = { Text(year ?: stringResource(R.string.common_all)) },
-                                    onClick = {
-                                        selectedYear = year
-                                        selectedSemester = null
-                                        yearExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                    var semesterExpanded by remember { mutableStateOf(false) }
-                    Box(modifier = Modifier.weight(1f)) {
-                        CompactCard(
-                            modifier = Modifier.clickable { semesterExpanded = true }
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = selectedSemester ?: stringResource(R.string.common_all),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Icon(
-                                    imageVector = Icons.Rounded.ArrowDropDown,
-                                    contentDescription = null
-                                )
-                            }
-                        }
-                        DropdownMenu(
-                            expanded = semesterExpanded,
-                            onDismissRequest = { semesterExpanded = false }
-                        ) {
-                            (listOf(null) + semesters).forEach { semester ->
-                                DropdownMenuItem(
-                                    text = { Text(semester ?: stringResource(R.string.common_all)) },
-                                    onClick = {
-                                        selectedSemester = semester
-                                        semesterExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    var statusExpanded by remember { mutableStateOf(false) }
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        CompactCard(
-                            modifier = Modifier.clickable { statusExpanded = true }
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = statusLabel,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Icon(
-                                    imageVector = Icons.Rounded.ArrowDropDown,
-                                    contentDescription = null
-                                )
-                            }
-                        }
-                        DropdownMenu(
-                            expanded = statusExpanded,
-                            onDismissRequest = { statusExpanded = false }
-                        ) {
-                            listOf(null, true, false).forEach { justified ->
-                                val label = when (justified) {
-                                    true -> stringResource(R.string.absences_justified)
-                                    false -> stringResource(R.string.absences_unjustified)
-                                    null -> stringResource(R.string.common_all)
-                                }
-                                DropdownMenuItem(
-                                    text = { Text(label) },
-                                    onClick = {
-                                        selectedJustified = justified
-                                        statusExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-                }
-            }
-        }
-
-        item {
-            val unjustified = filteredAbsences.count { !it.justified }
-            DataCard {
-                Text(
-                    text = pluralStringResource(R.plurals.absences_count, filteredAbsences.size, filteredAbsences.size),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = pluralStringResource(R.plurals.absences_unjustified_count, unjustified, unjustified),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                StudyPeriod(
+                    years, selectedYear, semesters, activeSemester,
+                    onYear = {
+                        selectedYear = it
+                        selectedSemester = null
+                    },
+                    onSemester = { selectedSemester = it }
                 )
             }
         }
-        items(filteredAbsences, key = { it.id }) { absence -> AbsenceCard(absence) }
+        item { AbsenceOverview(period, selectedJustified) { selectedJustified = it } }
+        if (filteredAbsences.isEmpty()) {
+            item { CompactCard { Text(stringResource(R.string.absence_no_result)) } }
+        }
+        items(filteredAbsences, key = { it.id }) { absence -> AbsenceCard(absence, showReason = true) }
     }
 }
 
 @Composable
 fun CoursesScreen(viewModel: StudentViewModel) {
     val state by viewModel.courses.collectAsStateWithLifecycle()
-    val coursesList = state.data.orEmpty()
+    CourseList(state, onRetry = { viewModel.refresh(SyncFeature.Documents) }) { course ->
+        CourseCard(course = course, viewModel = viewModel)
+    }
+}
+
+@Composable
+internal fun CourseList(
+    state: FeatureUiState<List<Course>>,
+    onRetry: () -> Unit,
+    courseContent: @Composable (Course) -> Unit
+) {
+    val coursesList = state.data
     val years = remember(coursesList) {
         listOf(null) + coursesList.mapNotNull { it.year }.filter { it.isNotBlank() }.distinct().sortedDescending()
     }
-    val periods = remember(coursesList) {
-        listOf(null) + coursesList.mapNotNull { it.period }.filter { it.isNotBlank() }.distinct().sortedWith { p1, p2 -> comparePeriods(p2, p1) }
+    var selectedYear by remember(years) { mutableStateOf(years.getOrNull(1)) }
+    val periods = remember(coursesList, selectedYear) {
+        listOf(null) + coursesList.coursePeriods(selectedYear)
     }
-    val defaultYear = remember(coursesList) {
-        coursesList.mapNotNull { it.year }.filter { it.isNotBlank() }.distinct().sortedDescending().firstOrNull()
-    }
-    var selectedYear by remember(defaultYear) { mutableStateOf<String?>(defaultYear) }
-    val defaultPeriod = remember(coursesList, selectedYear) {
-        coursesList.filter { selectedYear == null || it.year == selectedYear }
-            .mapNotNull { it.period }
-            .filter { it.isNotBlank() }
-            .distinct()
-            .sortedWith { p1, p2 -> comparePeriods(p2, p1) }
-            .firstOrNull()
-    }
-    var selectedPeriod by remember(defaultPeriod) { mutableStateOf<String?>(defaultPeriod) }
+    var selectedPeriod by remember(selectedYear, periods) { mutableStateOf(periods.getOrNull(1)) }
 
     val filteredCourses = remember(coursesList, selectedYear, selectedPeriod) {
         coursesList.filter { course ->
@@ -1477,85 +1172,82 @@ fun CoursesScreen(viewModel: StudentViewModel) {
         empty = List<Course>::isEmpty,
         emptyTitle = R.string.courses_empty_title,
         emptyBody = R.string.courses_empty_body,
-        onRetry = { viewModel.refresh(SyncFeature.Documents) }
+        onRetry = onRetry
     ) { _ ->
         if (years.size > 1 || periods.size > 1) {
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    
-                    var yearExpanded by remember { mutableStateOf(false) }
-                    Box(modifier = Modifier.weight(1f)) {
-                        CompactCard(modifier = Modifier.clickable { yearExpanded = true }) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = selectedYear ?: stringResource(R.string.courses_filter_year_format, stringResource(R.string.common_all)),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Icon(Icons.Rounded.ArrowDropDown, contentDescription = null)
-                            }
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val stacked = maxWidth < 304.dp * LocalDensity.current.fontScale
+                    FlowRow(
+                        maxItemsInEachRow = if (stacked) 1 else 2,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (years.size > 1) {
+                            CourseFilter(
+                                Modifier.weight(1f), years,
+                                selectedYear ?: stringResource(R.string.courses_filter_year_format, stringResource(R.string.common_all))
+                            ) { selectedYear = it }
                         }
-                        DropdownMenu(
-                            expanded = yearExpanded,
-                            onDismissRequest = { yearExpanded = false }
-                        ) {
-                            years.forEach { year ->
-                                DropdownMenuItem(
-                                    text = { Text(year ?: stringResource(R.string.common_all)) },
-                                    onClick = {
-                                        selectedYear = year
-                                        yearExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                    
-                    var periodExpanded by remember { mutableStateOf(false) }
-                    Box(modifier = Modifier.weight(1f)) {
-                        CompactCard(modifier = Modifier.clickable { periodExpanded = true }) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = selectedPeriod ?: stringResource(R.string.courses_filter_period_format, stringResource(R.string.common_all)),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Icon(Icons.Rounded.ArrowDropDown, contentDescription = null)
-                            }
-                        }
-                        DropdownMenu(
-                            expanded = periodExpanded,
-                            onDismissRequest = { periodExpanded = false }
-                        ) {
-                            periods.forEach { period ->
-                                DropdownMenuItem(
-                                    text = { Text(period ?: stringResource(R.string.common_all)) },
-                                    onClick = {
-                                        selectedPeriod = period
-                                        periodExpanded = false
-                                    }
-                                )
-                            }
+                        if (periods.size > 1) {
+                            CourseFilter(
+                                Modifier.weight(1f), periods,
+                                selectedPeriod ?: stringResource(R.string.courses_filter_period_format, stringResource(R.string.common_all))
+                            ) { selectedPeriod = it }
                         }
                     }
                 }
             }
         }
+        items(filteredCourses, key = { it.id }) { course -> courseContent(course) }
+    }
+}
 
-        items(filteredCourses, key = { it.id }) { course ->
-            CourseCard(course = course, viewModel = viewModel)
+@Composable
+internal fun CourseFilter(
+    modifier: Modifier,
+    options: List<String?>,
+    label: String,
+    @StringRes caption: Int? = null,
+    @StringRes allLabel: Int = R.string.common_all,
+    onSelect: (String?) -> Unit
+) {
+    var expanded by remember(options) { mutableStateOf(false) }
+    Box(modifier) {
+        CardSurface(Modifier.clickable { expanded = true }) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
+                caption?.let {
+                    Text(
+                        stringResource(it),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { option ->
+                val title = option ?: stringResource(allLabel)
+                DropdownMenuItem(
+                    text = { Text(title) },
+                    trailingIcon = {
+                        if (title == label) Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary)
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelect(option)
+                    }
+                )
+            }
         }
     }
 }
@@ -1563,6 +1255,7 @@ fun CoursesScreen(viewModel: StudentViewModel) {
 @Composable
 fun ProjectsScreen(
     viewModel: StudentViewModel,
+    settingsViewModel: SettingsViewModel,
     highlightedProjectId: String? = null
 ) {
     val state by viewModel.projects.collectAsStateWithLifecycle()
@@ -1570,7 +1263,8 @@ fun ProjectsScreen(
     val downloadingDocumentIds by viewModel.downloadingDocumentIds.collectAsStateWithLifecycle()
     val documentDownloadProgress by viewModel.documentDownloadProgress.collectAsStateWithLifecycle()
     val projectMessages by viewModel.projectMessages.collectAsStateWithLifecycle()
-    var selectedProject by remember { mutableStateOf<Project?>(null) }
+    val settingsState by settingsViewModel.state.collectAsStateWithLifecycle()
+    var selectedProjectId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedYear by remember(state.data) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(state.data, highlightedProjectId) {
@@ -1578,7 +1272,7 @@ fun ProjectsScreen(
             val project = state.data.firstOrNull { it.id == highlightedProjectId }
             if (project != null) {
                 selectedYear = project.year
-                selectedProject = project
+                selectedProjectId = project.id
             }
         }
     }
@@ -1588,10 +1282,15 @@ fun ProjectsScreen(
             .filter { selectedYear == null || it.year == selectedYear }
             .sortedWith(compareByDescending<Project> { it.year }.thenByDescending { it.startsAt ?: it.deadline }.thenBy { it.name })
     }
-    selectedProject?.let { selected ->
-        val project = state.data.firstOrNull { it.id == selected.id } ?: selected
-        ProjectDetailsDialog(
-            project = project,
+    state.data.firstOrNull { it.id == selectedProjectId }?.let { project ->
+        val display = settingsState.settings?.display ?: DisplayOptions()
+        val directory = if (display.projectMemberPhotos) {
+            viewModel.directory.collectAsStateWithLifecycle().value.data
+        } else emptyList()
+        AssignmentDetailsDialog(
+            display = display,
+            project = project.toAssignment(),
+            directory = directory,
             documents = documentsState.data.filter { it.ownerId == project.id },
             downloadingDocumentIds = downloadingDocumentIds,
             documentDownloadProgress = documentDownloadProgress,
@@ -1607,7 +1306,7 @@ fun ProjectsScreen(
             onLeaveGroup = project.courseId?.let { rcId ->
                 { groupId: String -> viewModel.leaveGroup(rcId, project.id, groupId) }
             },
-            onDismiss = { selectedProject = null }
+            onDismiss = { selectedProjectId = null }
         )
     }
     FeatureStateContent(
@@ -1629,14 +1328,16 @@ fun ProjectsScreen(
         items(filteredProjects, key = { it.id }) { project ->
             ProjectCard(
                 project = project,
-                onOpen = { selectedProject = project }
+                compact = settingsState.settings?.display?.compactAssignments == true,
+                onOpen = { selectedProjectId = project.id }
             )
         }
     }
 }
 
 @Composable
-fun PracticalsScreen(viewModel: StudentViewModel) {
+fun PracticalsScreen(viewModel: StudentViewModel, settingsViewModel: SettingsViewModel) {
+    val settingsState by settingsViewModel.state.collectAsStateWithLifecycle()
     val state by viewModel.practicals.collectAsStateWithLifecycle()
     val documentsState by viewModel.documents.collectAsStateWithLifecycle()
     val downloadingDocumentIds by viewModel.downloadingDocumentIds.collectAsStateWithLifecycle()
@@ -1651,8 +1352,14 @@ fun PracticalsScreen(viewModel: StudentViewModel) {
     }
     selectedPractical?.let { selected ->
         val practical = state.data.firstOrNull { it.id == selected.id } ?: selected
-        PracticalDetailsDialog(
-            practical = practical,
+        val display = settingsState.settings?.display ?: DisplayOptions()
+        val directory = if (display.projectMemberPhotos) {
+            viewModel.directory.collectAsStateWithLifecycle().value.data
+        } else emptyList()
+        AssignmentDetailsDialog(
+            display = display,
+            project = practical.toAssignment(),
+            directory = directory,
             documents = documentsState.data.filter { it.ownerId == practical.id },
             downloadingDocumentIds = downloadingDocumentIds,
             documentDownloadProgress = documentDownloadProgress,
@@ -1687,58 +1394,10 @@ fun PracticalsScreen(viewModel: StudentViewModel) {
         items(filteredPracticals, key = { it.id }) { practical ->
             PracticalCard(
                 practical = practical,
+                compact = settingsState.settings?.display?.compactAssignments == true,
                 onOpen = { selectedPractical = practical }
             )
         }
-    }
-}
-
-@Composable
-fun DirectoryScreen(viewModel: StudentViewModel) {
-    val state by viewModel.directory.collectAsStateWithLifecycle()
-    val years = remember(state.data) { state.data.mapNotNull { it.year }.distinct().sortedDescending() }
-    var selectedYear by remember(state.data, years) { mutableStateOf<String?>(years.firstOrNull()) }
-    var selectedRole by remember(state.data) { mutableStateOf<DirectoryRole?>(null) }
-    val groups = remember(state.data, selectedYear) {
-        state.data
-            .filter { person -> selectedYear == null || person.year == selectedYear }
-            .mapNotNull { it.groupName }
-            .filter { it.isNotBlank() }
-            .distinct()
-            .sorted()
-    }
-    var selectedGroup by remember(state.data, selectedYear, groups) { mutableStateOf<String?>(groups.firstOrNull()) }
-
-    val filteredPeople = remember(state.data, selectedYear, selectedRole, selectedGroup) {
-        state.data.filter { person ->
-            (selectedYear == null || person.year == selectedYear) &&
-                (selectedRole == null || person.role == selectedRole) &&
-                (selectedGroup == null || person.groupName == selectedGroup)
-        }
-    }
-    FeatureStateContent(
-        state = state,
-        empty = List<DirectoryPerson>::isEmpty,
-        emptyTitle = R.string.directory_empty_title,
-        emptyBody = R.string.directory_empty_body,
-        onRetry = { viewModel.refresh(SyncFeature.Directory) }
-    ) {
-        item {
-            DirectoryFilterRow(
-                years = years,
-                groups = groups,
-                selectedYear = selectedYear,
-                selectedRole = selectedRole,
-                selectedGroup = selectedGroup,
-                onYearSelected = {
-                    selectedYear = it
-                    selectedGroup = null
-                },
-                onRoleSelected = { selectedRole = it },
-                onGroupSelected = { selectedGroup = it }
-            )
-        }
-        items(filteredPeople, key = { it.id }) { person -> DirectoryPersonCard(person) }
     }
 }
 
@@ -1766,118 +1425,6 @@ private fun YearFilterRow(
                 label = { Text(year) }
             )
         }
-    }
-}
-
-@Composable
-private fun GroupFilterRow(
-    groups: List<String>,
-    selectedGroup: String?,
-    onGroupSelected: (String?) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        FilterChip(
-            selected = selectedGroup == null,
-            onClick = { onGroupSelected(null) },
-            label = { Text(stringResource(R.string.directory_all_groups)) }
-        )
-        groups.forEach { group ->
-            FilterChip(
-                selected = selectedGroup == group,
-                onClick = { onGroupSelected(group) },
-                label = { Text(group) }
-            )
-        }
-    }
-}
-
-@Composable
-private fun DirectoryFilterRow(
-    years: List<String>,
-    groups: List<String>,
-    selectedYear: String?,
-    selectedRole: DirectoryRole?,
-    selectedGroup: String?,
-    onYearSelected: (String?) -> Unit,
-    onRoleSelected: (DirectoryRole?) -> Unit,
-    onGroupSelected: (String?) -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FilterChip(
-                selected = selectedRole == null,
-                onClick = { onRoleSelected(null) },
-                label = { Text(stringResource(R.string.directory_all_roles)) }
-            )
-            FilterChip(
-                selected = selectedRole == DirectoryRole.Student,
-                onClick = { onRoleSelected(DirectoryRole.Student) },
-                label = { Text(stringResource(R.string.directory_students)) }
-            )
-            FilterChip(
-                selected = selectedRole == DirectoryRole.Teacher,
-                onClick = { onRoleSelected(DirectoryRole.Teacher) },
-                label = { Text(stringResource(R.string.directory_teachers)) }
-            )
-        }
-        if (years.isNotEmpty()) {
-            YearFilterRow(
-                years = years,
-                selectedYear = selectedYear,
-                onYearSelected = onYearSelected
-            )
-        }
-        if (groups.isNotEmpty()) {
-            GroupFilterRow(
-                groups = groups,
-                selectedGroup = selectedGroup,
-                onGroupSelected = onGroupSelected
-            )
-        }
-    }
-}
-
-@Composable
-private fun DirectoryPersonCard(person: DirectoryPerson) {
-    CompactCard {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            StudentAvatar(
-                avatarUrl = person.avatarUrl,
-                displayName = person.displayName,
-                modifier = Modifier.size(48.dp)
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = person.displayName.orUntitled(),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = stringResource(
-                        if (person.role == DirectoryRole.Teacher) R.string.directory_teacher
-                        else R.string.directory_student
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        LabelValue(R.string.profile_email, person.email.orEmpty())
-        LabelValue(R.string.profile_year, person.year.orEmpty())
-        LabelValue(R.string.directory_class, person.groupName.orEmpty())
     }
 }
 
@@ -2063,9 +1610,12 @@ fun NotificationsScreen(
 
 @Composable
 fun EventsScreen(
-    studentViewModel: StudentViewModel
+    studentViewModel: StudentViewModel,
+    settingsViewModel: SettingsViewModel
 ) {
     val state by studentViewModel.events.collectAsStateWithLifecycle()
+    val settings by settingsViewModel.state.collectAsStateWithLifecycle()
+    val hideDescriptions = settings.settings?.display?.hideEventDescriptions == true
     var selectedEvent by remember { mutableStateOf<StudentEvent?>(null) }
     selectedEvent?.let { event ->
         EventDetailsDialog(
@@ -2089,18 +1639,18 @@ fun EventsScreen(
         val (future, past) = events.partition { (it.date ?: Instant.MIN).isAfter(now) }
         if (future.isNotEmpty()) {
             item { SectionTitleText(stringResource(R.string.events_section_future)) }
-            items(future, key = { "f:${it.id}" }) { EventCard(it, onOpen = { selectedEvent = it }) }
+            items(future, key = { "f:${it.id}" }) { EventCard(it, hideDescriptions) { selectedEvent = it } }
         }
         if (past.isNotEmpty()) {
             item { SectionTitleText(stringResource(R.string.events_section_past)) }
-            items(past, key = { "p:${it.id}" }) { EventCard(it, onOpen = { selectedEvent = it }) }
+            items(past, key = { "p:${it.id}" }) { EventCard(it, hideDescriptions) { selectedEvent = it } }
         }
     }
 }
 
 @Composable
-private fun EventCard(event: StudentEvent, onOpen: () -> Unit) {
-    val hasDescription = !event.description.isNullOrBlank()
+internal fun EventCard(event: StudentEvent, hideDescription: Boolean, onOpen: () -> Unit) {
+    val hasDescription = !hideDescription && !event.description.isNullOrBlank()
     CompactCard(
         modifier = Modifier.clickable { onOpen() }
     ) {
@@ -2227,10 +1777,7 @@ fun SettingsScreen(
             onDismiss = { showCalendarPicker = false }
         )
     }
-    androidx.compose.foundation.lazy.LazyColumn(
-        modifier = Modifier.padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    SettingsLayout(settings) { category, section ->
         val currentError = state.error
         if (currentError != null) {
             item { StateBanner(currentError) }
@@ -2238,334 +1785,180 @@ fun SettingsScreen(
         if (state.loading) {
             item { RefreshingRow() }
         }
-        item {
-            DataCard {
-                Text(
-                    text = stringResource(R.string.settings_language),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
+        when (category) {
+            SettingsCategory.Appearance -> {
+                appearancePreferences(
+                    settings, settingsViewModel::setThemeMode, settingsViewModel::setDynamicColor,
+                    settingsViewModel::setLanguage, settingsViewModel::updateDisplay
                 )
-                LanguageSelector(settings.languageTag, settingsViewModel::setLanguage)
             }
-        }
-        item {
-            DataCard {
-                Text(
-                    text = stringResource(R.string.settings_theme),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                ThemeSelector(settings.themeMode, settingsViewModel::setThemeMode)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    SwitchRow(
-                        title = R.string.settings_dynamic_color,
-                        checked = settings.dynamicColorEnabled,
-                        onCheckedChange = settingsViewModel::setDynamicColor
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = stringResource(R.string.settings_agenda_color_mode),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                AgendaColorModeSelector(settings.agendaColorMode, settingsViewModel::setAgendaColorMode)
-            }
-        }
-        item {
-            DataCard {
-                Text(
-                    text = stringResource(R.string.settings_notifications),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                val notificationLauncher = rememberLauncherForActivityResult(
-                    ActivityResultContracts.RequestPermission()
-                ) {}
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                ) {
-                    OutlinedButton(onClick = { notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }) {
-                        Icon(Icons.Rounded.Notifications, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.notifications_grant_permission))
+            SettingsCategory.Studies -> studiesPreferences(
+                section = section,
+                settings = settings,
+                onColor = settingsViewModel::setAgendaColorMode,
+                onLetters = settingsViewModel::setShowGradeLetters,
+                onEstimate = settingsViewModel::setEstimateGrades,
+                onRefreshDirectory = { studentViewModel.refresh(SyncFeature.Directory) },
+                onDisplay = settingsViewModel::updateDisplay
+            )
+            SettingsCategory.Alerts -> {
+                if (section == R.string.settings_updates_tab) item {
+                    SettingsCard {
+                        Text(
+                            text = stringResource(R.string.settings_notifications),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        val notificationLauncher = rememberLauncherForActivityResult(
+                            ActivityResultContracts.RequestPermission()
+                        ) {}
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            OutlinedButton(onClick = { notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }) {
+                                Icon(Icons.Rounded.Notifications, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.notifications_grant_permission))
+                            }
+                        }
+                        val powerManager = context.getSystemService(PowerManager::class.java)
+                        val ignoringBatteryOptimizations =
+                            powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true
+                        if (!ignoringBatteryOptimizations) {
+                            OutlinedButton(onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                val intent = Intent(
+                                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                    Uri.parse("package:${context.packageName}")
+                                )
+                                runCatching { context.startActivity(intent) }.onFailure {
+                                    runCatching {
+                                        context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                    }
+                                }
+                            }) {
+                                Icon(Icons.Rounded.Notifications, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.settings_background_reliability))
+                            }
+                            Text(
+                                text = stringResource(R.string.settings_background_reliability_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        NotificationPreferences(settings, settingsViewModel)
                     }
                 }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    val powerManager = context.getSystemService(PowerManager::class.java)
-                    val ignoringBatteryOptimizations =
-                        powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true
-                    if (!ignoringBatteryOptimizations) {
-                        OutlinedButton(onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            val intent = Intent(
-                                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                                Uri.parse("package:${context.packageName}")
-                            )
-                            runCatching { context.startActivity(intent) }.onFailure {
-                                runCatching {
-                                    context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                                }
-                            }
-                        }) {
-                            Icon(Icons.Rounded.Notifications, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.settings_background_reliability))
-                        }
-                        Text(
-                            text = stringResource(R.string.settings_background_reliability_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                if (section == R.string.settings_reminders_tab) item {
+                    SettingsCard {
+                        ReminderLeadSelector(
+                            title = R.string.settings_reminder_class_title,
+                            description = R.string.settings_reminder_class_desc,
+                            selectedMinutes = settings.classReminderLeadMinutes,
+                            onSelect = settingsViewModel::setClassReminderLead
                         )
                     }
                 }
-                NotificationPreferences(settings, settingsViewModel)
-            }
-        }
-        item {
-            DataCard {
-                Text(
-                    text = stringResource(R.string.settings_sync_intervals),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                SyncIntervalPreferences(settings, settingsViewModel)
-            }
-        }
-        item {
-            DataCard {
-                Text(
-                    text = stringResource(R.string.settings_grades_options),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                SwitchRow(
-                    title = R.string.settings_show_grade_letters,
-                    checked = settings.showGradeLetters,
-                    onCheckedChange = settingsViewModel::setShowGradeLetters
-                )
-                SwitchRow(
-                    title = R.string.settings_estimate_grades,
-                    checked = settings.estimateGrades,
-                    onCheckedChange = settingsViewModel::setEstimateGrades
-                )
-            }
-        }
-        item {
-            DataCard {
-                Text(
-                    text = stringResource(R.string.settings_session),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                if (biometricAvailable) {
-                    SwitchRow(
-                        title = R.string.auth_enable_biometric,
-                        checked = settings.biometricEnabled,
-                        onCheckedChange = settingsViewModel::setBiometricEnabled
-                    )
-                }
-                SwitchRow(
-                    title = R.string.settings_calendar_sync,
-                    checked = settings.calendarSyncEnabled,
-                    onCheckedChange = { enabled ->
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        if (!enabled) {
-                            settingsViewModel.setCalendarSync(false)
-                        } else if (context.hasCalendarPermissions()) {
-                            enableCalendarSync()
-                        } else {
-                            calendarLauncher.launch(arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR))
-                        }
+                if (section == R.string.settings_reminders_tab) item {
+                    SettingsCard {
+                        ReminderLeadSelector(
+                            title = R.string.settings_reminder_deadline_title,
+                            description = R.string.settings_reminder_deadline_desc,
+                            selectedMinutes = settings.deadlineReminderLeadMinutes,
+                            onSelect = settingsViewModel::setDeadlineReminderLead
+                        )
                     }
-                )
-                if (settings.calendarSyncEnabled) {
-                    val selectedName = calendars.firstOrNull { it.id == selectedCalendarId }
-                        ?.let { it.accountName.ifBlank { it.displayName } }
-                    LabelValue(
-                        R.string.settings_calendar_account,
-                        selectedName ?: stringResource(R.string.settings_calendar_account_none)
-                    )
-                    OutlinedButton(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            if (context.hasCalendarPermissions()) {
-                                settingsViewModel.loadCalendars()
-                                showCalendarPicker = true
-                            } else {
-                                calendarLauncher.launch(arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR))
+                }
+            }
+            SettingsCategory.Sync -> {
+                if (section == R.string.settings_calendar) item {
+                    SettingsCard {
+                        SwitchRow(
+                            title = R.string.settings_calendar_sync,
+                            checked = settings.calendarSyncEnabled,
+                            onCheckedChange = { enabled ->
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                if (!enabled) {
+                                    settingsViewModel.setCalendarSync(false)
+                                } else if (context.hasCalendarPermissions()) {
+                                    enableCalendarSync()
+                                } else {
+                                    calendarLauncher.launch(arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR))
+                                }
+                            }
+                        )
+                        if (settings.calendarSyncEnabled) {
+                            val selectedName = calendars.firstOrNull { it.id == selectedCalendarId }
+                                ?.let { it.accountName.ifBlank { it.displayName } }
+                            LabelValue(
+                                R.string.settings_calendar_account,
+                                selectedName ?: stringResource(R.string.settings_calendar_account_none)
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    if (context.hasCalendarPermissions()) {
+                                        settingsViewModel.loadCalendars()
+                                        showCalendarPicker = true
+                                    } else {
+                                        calendarLauncher.launch(arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR))
+                                    }
+                                }
+                            ) {
+                                Icon(Icons.Rounded.CalendarMonth, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.settings_calendar_account_choose))
                             }
                         }
-                    ) {
-                        Icon(Icons.Rounded.CalendarMonth, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.settings_calendar_account_choose))
                     }
                 }
-                settings.lastSyncAt?.let {
-                    LabelValue(R.string.settings_last_sync, formatInstant(it))
-                }
-                OutlinedButton(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        studentViewModel.refresh()
+                if (section == R.string.settings_refresh) item {
+                    SettingsCard {
+                        settings.lastSyncAt?.let {
+                            LabelValue(R.string.settings_last_sync, formatInstant(it))
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                studentViewModel.refresh()
+                            }
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.action_sync_now))
+                        }
                     }
-                ) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.action_sync_now))
                 }
-                OutlinedButton(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        settingsViewModel.clearCache()
+                if (section == R.string.settings_refresh) item {
+                    SettingsCard {
+                        Text(
+                            text = stringResource(R.string.settings_sync_intervals),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        SyncIntervalPreferences(settings, settingsViewModel)
                     }
-                ) {
-                    Icon(Icons.Rounded.Delete, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.settings_clear_cache))
-                }
-                Button(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        settingsViewModel.logout()
-                    }
-                ) {
-                    Icon(Icons.Rounded.Logout, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.settings_logout))
                 }
             }
-        }
-        item {
-            DataCard {
-                Text(
-                    text = stringResource(R.string.settings_about),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = stringResource(R.string.about_version, BuildConfig.VERSION_NAME),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = stringResource(R.string.about_unofficial_disclaimer),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                OutlinedButton(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY_POLICY_URL)))
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Rounded.Shield, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.about_privacy_policy))
-                }
-                OutlinedButton(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(LICENSES_URL)))
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Rounded.Description, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.about_licenses))
-                }
-                OutlinedButton(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SOURCE_CODE_URL)))
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Rounded.Code, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.about_source_code))
-                }
-                OutlinedButton(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        val packageName = context.packageName
-                        val intent = Intent(
-                            Intent.ACTION_VIEW,
-                            Uri.parse("market://details?id=$packageName")
-                        ).apply { setPackage("com.android.vending") }
-                        try {
-                            context.startActivity(intent)
-                        } catch (e: android.content.ActivityNotFoundException) {
-                            context.startActivity(
-                                Intent(
-                                    Intent.ACTION_VIEW,
-                                    Uri.parse("https://play.google.com/store/apps/details?id=$packageName")
-                                )
+            SettingsCategory.Account -> {
+                item {
+                    SettingsCard {
+                        if (biometricAvailable) {
+                            SwitchRow(
+                                title = R.string.auth_enable_biometric,
+                                checked = settings.biometricEnabled,
+                                onCheckedChange = settingsViewModel::setBiometricEnabled
                             )
                         }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Rounded.Star, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.settings_rate_play_store))
-                }
-                OutlinedButton(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GITHUB_ISSUES_BUG_URL)))
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Rounded.BugReport, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.about_report_bug))
-                }
-                OutlinedButton(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GITHUB_ISSUES_FEATURE_URL)))
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Rounded.Lightbulb, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.about_suggest_improvement))
+                        SessionActions(
+                            onClearCache = settingsViewModel::clearCache,
+                            onLogout = settingsViewModel::logout
+                        )
+                    }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun AgendaModeSelector(
-    selectedMode: AgendaMode,
-    onModeSelected: (AgendaMode) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        AgendaMode.values().forEach { mode ->
-            FilterChip(
-                selected = selectedMode == mode,
-                onClick = { onModeSelected(mode) },
-                label = { Text(stringResource(mode.title)) }
-            )
+            SettingsCategory.About -> aboutPreferences()
         }
     }
 }
@@ -2586,20 +1979,6 @@ private fun NotificationPreferences(
         SwitchRow(R.string.settings_notify_agenda, settings.notifications.agenda, settingsViewModel::setAgendaNotifications)
         SwitchRow(R.string.settings_notify_projects, settings.notifications.projects, settingsViewModel::setProjectNotifications)
         SwitchRow(R.string.settings_notify_documents, settings.notifications.documents, settingsViewModel::setDocumentNotifications)
-
-        Spacer(Modifier.height(4.dp))
-        ReminderLeadSelector(
-            title = R.string.settings_reminder_class_title,
-            description = R.string.settings_reminder_class_desc,
-            selectedMinutes = settings.classReminderLeadMinutes,
-            onSelect = settingsViewModel::setClassReminderLead
-        )
-        ReminderLeadSelector(
-            title = R.string.settings_reminder_deadline_title,
-            description = R.string.settings_reminder_deadline_desc,
-            selectedMinutes = settings.deadlineReminderLeadMinutes,
-            onSelect = settingsViewModel::setDeadlineReminderLead
-        )
     }
 }
 
@@ -2610,19 +1989,14 @@ private fun ReminderLeadSelector(
     selectedMinutes: Int,
     onSelect: (Int) -> Unit
 ) {
-    Text(
-        text = stringResource(title),
-        style = MaterialTheme.typography.bodyLarge
-    )
+    PreferenceTitle(title)
     Text(
         text = stringResource(description),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         REMINDER_LEAD_CHOICES.forEach { minutes ->
@@ -2676,7 +2050,8 @@ private fun SyncIntervalPreferences(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable {
+                    .heightIn(min = 48.dp)
+                    .clickable(role = Role.Button) {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         activeFeatureForDialog = feature
                     }
@@ -2686,12 +2061,13 @@ private fun SyncIntervalPreferences(
             ) {
                 Text(
                     text = feature.displayName(),
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
                     style = MaterialTheme.typography.bodyLarge
                 )
                 Text(
                     text = formatDuration(currentMinutes),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
         }
@@ -2769,7 +2145,7 @@ internal fun LanguageSelector(
     onLanguageSelected: (String?) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         LanguageOption.entries.forEach { option ->
             FilterChip(
                 selected = selectedLanguageTag == option.languageTag,
@@ -2835,42 +2211,12 @@ internal fun CalendarAccountPickerDialog(
 }
 
 @Composable
-internal fun ThemeSelector(
-    selectedMode: ThemeMode,
-    onModeSelected: (ThemeMode) -> Unit
-) {
-    val haptic = LocalHapticFeedback.current
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ThemeMode.entries.forEach { mode ->
-            FilterChip(
-                selected = selectedMode == mode,
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onModeSelected(mode)
-                },
-                label = {
-                    Text(
-                        stringResource(
-                            when (mode) {
-                                ThemeMode.System -> R.string.settings_theme_system
-                                ThemeMode.Light -> R.string.settings_theme_light
-                                ThemeMode.Dark -> R.string.settings_theme_dark
-                            }
-                        )
-                    )
-                }
-            )
-        }
-    }
-}
-
-@Composable
-private fun AgendaColorModeSelector(
+internal fun AgendaColorModeSelector(
     selectedMode: AgendaColorMode,
     onModeSelected: (AgendaColorMode) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         AgendaColorMode.entries.forEach { mode ->
             FilterChip(
                 selected = selectedMode == mode,
@@ -2903,6 +2249,7 @@ internal fun SwitchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .toggleable(
                 value = checked,
                 role = Role.Switch,
@@ -2916,6 +2263,7 @@ internal fun SwitchRow(
     ) {
         Text(
             text = stringResource(title),
+            modifier = Modifier.weight(1f).padding(end = 12.dp),
             style = MaterialTheme.typography.bodyLarge
         )
         Switch(checked = checked, onCheckedChange = null)
@@ -2933,7 +2281,13 @@ fun StudentAvatar(
     modifier: Modifier = Modifier
 ) {
     if (avatarUrl.isNullOrBlank()) {
-        Box(modifier = modifier)
+        Icon(
+            Icons.Rounded.Person,
+            contentDescription = stringResource(R.string.profile_avatar_cd, displayName.orUntitled()),
+            modifier = modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f), CircleShape)
+                .padding(10.dp),
+            tint = MaterialTheme.colorScheme.primary
+        )
         return
     }
     AsyncImage(
@@ -2945,23 +2299,49 @@ fun StudentAvatar(
 }
 
 @Composable
+private fun CardHeading(title: String, icon: ImageVector, actionable: Boolean, subtitle: String? = null) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            icon, contentDescription = null, tint = colors.primary,
+            modifier = Modifier.size(40.dp).background(colors.primary.copy(alpha = 0.1f), MaterialTheme.shapes.medium)
+                .padding(9.dp)
+        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                title.orUntitled(), Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            }
+        }
+        if (actionable) {
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = colors.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
 internal fun AgendaEventCard(
     event: AgendaEvent,
+    compact: Boolean = false,
     onOpen: (() -> Unit)? = null
 ) {
     CompactCard(
         modifier = if (onOpen == null) Modifier else Modifier.clickable(onClick = onOpen)
     ) {
-        Text(
-            text = event.title.orUntitled(),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold
-        )
-        Text(formatInstant(event.startsAt))
-        LabelValue(R.string.agenda_end, formatInstant(event.endsAt))
+        CardHeading(event.title, Icons.Rounded.CalendarMonth, onOpen != null)
+        TimeRange(event.startsAt, event.endsAt)
         LabelValue(R.string.agenda_room, event.room.orEmpty())
-        LabelValue(R.string.agenda_teacher, event.teacher.orEmpty())
-        LabelValue(R.string.agenda_modality, event.modality.orEmpty())
+        if (!compact) {
+            LabelValue(R.string.agenda_teacher, event.teacher.orEmpty())
+            LabelValue(R.string.agenda_modality, event.modality.orEmpty())
+        }
     }
 }
 
@@ -3011,60 +2391,6 @@ internal fun AgendaEventDetailsDialog(
 }
 
 @Composable
-private fun GradeCard(
-    grade: Grade,
-    showGradeLetters: Boolean = false,
-    estimateGrades: Boolean = false,
-    onOpen: () -> Unit
-) {
-    CompactCard(modifier = Modifier.clickable(onClick = onOpen)) {
-        val title = grade.courseName.ifBlank { grade.subject }
-        Text(
-            text = title.orUntitled(),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold
-        )
-        if (grade.subject.isNotBlank() && grade.courseName.isNotBlank()) {
-            Text(grade.subject)
-        }
-        if (grade.value != null) {
-            val letterSuffix = if (showGradeLetters) {
-                grade.getGradeLetterFromValue()?.let { " ($it)" } ?: ""
-            } else ""
-            Text(
-                text = stringResource(
-                    R.string.grades_value_format,
-                    formatNumber(grade.value),
-                    formatNumber(grade.scale)
-                ) + letterSuffix,
-                style = MaterialTheme.typography.titleLarge,
-                color = gradeColor(grade.value, grade.scale)
-            )
-        } else if (grade.gradeLetter != null) {
-            val estimation = if (estimateGrades) {
-                getEstimationRangeFromLetter(grade.gradeLetter)?.let { " (estimation : $it)" } ?: ""
-            } else ""
-            Text(
-                text = grade.gradeLetter + estimation,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.primary
-            )
-        } else {
-            Text(
-                text = stringResource(R.string.grades_no_grade),
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        LabelValue(R.string.grades_coefficient, if (grade.isNotCounted()) stringResource(R.string.grades_not_counted) else formatNumber(grade.coefficient))
-        LabelValue(R.string.common_date, formatDate(grade.date))
-        if (!grade.period.isNullOrBlank()) {
-            LabelValue(R.string.common_period, grade.period)
-        }
-    }
-}
-
-@Composable
 private fun GradeGroupHeader(title: String, grades: List<Grade>) {
     val avg = remember(grades) { grades.toGradeSummary().weightedAverage }
     Row(
@@ -3084,46 +2410,6 @@ private fun GradeGroupHeader(title: String, grades: List<Grade>) {
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = gradeColor(avg, 20.0)
-            )
-        }
-    }
-}
-
-@Composable
-internal fun GradeSummaryCard(
-    grades: List<Grade>,
-    allGrades: List<Grade> = grades
-) {
-    val summary = remember(grades) { grades.toGradeSummary() }
-    val ccAverage = remember(allGrades) {
-        allGrades.filter { it.id.contains("-cc-") && !it.isExcludedFromAverage() }.mapNotNull { it.value }.takeIf { it.isNotEmpty() }?.average()
-    }
-    val examAverage = remember(allGrades) {
-        allGrades.filter { it.id.contains("-exam") && !it.isExcludedFromAverage() }.mapNotNull { it.value }.takeIf { it.isNotEmpty() }?.average()
-    }
-    DataCard {
-        Text(
-            text = stringResource(R.string.grades_summary_title),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold
-        )
-        if (summary.gradedCount == 0) {
-            Text(
-                text = stringResource(R.string.grades_no_grade),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        } else {
-            ColoredLabelValue(R.string.grades_weighted_average, formatNumber(summary.weightedAverage), gradeColor(summary.weightedAverage, 20.0))
-            ColoredLabelValue(R.string.grades_cc_average, ccAverage?.let { formatNumber(it) } ?: stringResource(R.string.grades_no_grade), gradeColor(ccAverage, 20.0))
-            ColoredLabelValue(R.string.grades_exam_title, examAverage?.let { formatNumber(it) } ?: stringResource(R.string.grades_no_grade), gradeColor(examAverage, 20.0))
-            LabelValue(R.string.grades_gpa, formatNumber(summary.gpa))
-        }
-        LabelValue(R.string.grades_count, summary.gradedCount.toString())
-        if (summary.incomplete) {
-            Text(
-                text = stringResource(R.string.grades_summary_incomplete),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -3271,339 +2557,43 @@ private fun GradeAcademicRulesCard(
 }
 
 @Composable
-private fun GradeSimulationEditCard(
-    grade: Grade,
-    resetVersion: Int,
-    block: String,
-    onValueChange: (Double?) -> Unit,
-    onBlockChange: (String) -> Unit,
-    onOpen: () -> Unit
-) {
-    val initialValueText = formatNumber(grade.value)
-    var valueText by remember(grade.id, resetVersion) { mutableStateOf(initialValueText) }
-    var blockText by remember(grade.blockKey(), resetVersion) { mutableStateOf(block) }
-    CompactCard {
-        Text(
-            text = grade.courseName.orUntitled(),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.clickable(onClick = onOpen)
-        )
-        if (grade.subject.isNotBlank()) {
-            Text(grade.subject)
+private fun TimeRange(start: Instant, end: Instant) {
+    val zone = ZoneId.systemDefault()
+    val locale = currentJavaLocale()
+    val sameDay = start.atZone(zone).toLocalDate() == end.atZone(zone).toLocalDate()
+    val endLabel = if (sameDay) {
+        remember(end, locale, zone) {
+            DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).withZone(zone).format(end)
         }
-        OutlinedTextField(
-            value = valueText,
-            onValueChange = { value ->
-                valueText = value
-                onValueChange(value.toGradeNumber())
-            },
-            label = { Text(stringResource(R.string.grades_simulation_value)) },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        if (!grade.id.contains("-cc-") && !grade.id.contains("-exam")) {
-            OutlinedTextField(
-                value = blockText,
-                onValueChange = { value ->
-                    blockText = value
-                    onBlockChange(value.trim())
-                },
-                label = { Text(stringResource(R.string.grades_block)) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-        LabelValue(R.string.grades_coefficient, if (grade.isNotCounted()) stringResource(R.string.grades_not_counted) else formatNumber(grade.coefficient))
-        if (!grade.period.isNullOrBlank()) {
-            LabelValue(R.string.common_period, grade.period)
-        }
+    } else {
+        formatInstant(end)
     }
-}
-
-@Composable
-private fun GradeValueEditor(
-    grade: Grade,
-    resetVersion: Int,
-    onValueChange: (Double?) -> Unit
-) {
-    val initialValueText = formatNumber(grade.value)
-    var valueText by remember(grade.id, resetVersion) { mutableStateOf(initialValueText) }
-    OutlinedTextField(
-        value = valueText,
-        onValueChange = { value ->
-            valueText = value
-            onValueChange(value.toGradeNumber())
-        },
-        label = { Text(grade.subject.ifBlank { stringResource(R.string.grades_average) }) },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth()
-    )
-}
-
-@Composable
-private fun GradeDetailsDialog(
-    grade: Grade,
-    components: List<Grade>,
-    block: String,
-    isMandatory: Boolean,
-    simulationMode: Boolean,
-    resetVersion: Int,
-    extraCcCount: Int = 0,
-    simulatedValues: Map<String, Double> = emptyMap(),
-    onAddCc: () -> Unit = {},
-    onDeleteCc: (String) -> Unit = {},
-    onValueChange: (String, Double?) -> Unit,
-    onBlockChange: (String) -> Unit,
-    onMandatoryToggle: (Boolean) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val isComponent = grade.id.contains("-cc-") || grade.id.contains("-exam")
-    val mainGradeId = if (isComponent) grade.id.substringBefore("-cc-").substringBefore("-exam") else grade.id
-
-    val existingCcList = if (isComponent) emptyList() else components.filter { it.id.contains("-cc-") && !it.id.contains("-cc-sim-") }
-    val extraCcList = if (isComponent) emptyList() else (0 until extraCcCount).map { i ->
-        val simCcId = "$mainGradeId-cc-sim-$i"
-        val existing = components.firstOrNull { it.id == simCcId }
-        existing ?: Grade(
-            id = simCcId,
-            courseName = grade.courseName,
-            subject = "CC ${existingCcList.size + i + 1}",
-            value = existing?.value ?: simulatedValues[simCcId],
-            scale = grade.scale ?: 20.0,
-            coefficient = 1.0,
-            average = null,
-            date = grade.date,
-            period = grade.period,
-            gradeLetter = null
-        )
-    }
-    val allCcGrades = existingCcList + extraCcList
-
-    val existingExam = if (isComponent) null else components.firstOrNull { it.id.contains("-exam") }
-    val examGrade = if (isComponent) null else (existingExam ?: Grade(
-        id = "$mainGradeId-exam",
-        courseName = grade.courseName,
-        subject = stringResource(R.string.grades_exam_title),
-        value = existingExam?.value ?: simulatedValues["$mainGradeId-exam"] ?: if (existingCcList.isEmpty()) grade.value else null,
-        scale = grade.scale ?: 20.0,
-        coefficient = 1.0,
-        average = null,
-        date = grade.date,
-        period = grade.period,
-        gradeLetter = null
-    ))
-
-    val ccComponents = allCcGrades
-    val examComponent = existingExam
-    
-    val ccValues = ccComponents.mapNotNull { it.value }
-    val ccAverage = if (ccValues.isNotEmpty()) ccValues.average() else null
-    var blockText by remember(grade.blockKey(), resetVersion) { mutableStateOf(block) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.grades_detail_title)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = grade.courseName.orUntitled(),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                LabelValue(R.string.common_period, grade.period.orEmpty())
-                if (!isComponent) {
-                    OutlinedTextField(
-                        value = blockText,
-                        onValueChange = { value ->
-                            blockText = value
-                            onBlockChange(value.trim())
-                        },
-                        label = { Text(stringResource(R.string.grades_block)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onMandatoryToggle(!isMandatory) }
-                            .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(R.string.grades_mandatory_course),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        androidx.compose.material3.Checkbox(
-                            checked = isMandatory,
-                            onCheckedChange = onMandatoryToggle
-                        )
-                    }
-                }
-                
-                if (simulationMode) {
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                    if (!isComponent) {
-                        if (allCcGrades.isNotEmpty()) {
-                            Text(
-                                text = stringResource(R.string.grades_cc_title),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            allCcGrades.forEach { ccGrade ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Box(modifier = Modifier.weight(1f)) {
-                                        GradeValueEditor(
-                                            grade = ccGrade,
-                                            resetVersion = resetVersion,
-                                            onValueChange = { value -> onValueChange(ccGrade.id, value) }
-                                        )
-                                    }
-                                    if (ccGrade.id.contains("-cc-sim-")) {
-                                        IconButton(
-                                            onClick = { onDeleteCc(ccGrade.id) }
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Delete,
-                                                contentDescription = stringResource(R.string.action_delete),
-                                                tint = MaterialTheme.colorScheme.error
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        
-                        examGrade?.let { exam ->
-                            GradeValueEditor(
-                                grade = exam,
-                                resetVersion = resetVersion,
-                                onValueChange = { value -> onValueChange(exam.id, value) }
-                            )
-                        }
-
-                        OutlinedButton(
-                            onClick = onAddCc,
-                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
-                        ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(stringResource(R.string.grades_add_cc))
-                        }
-                    } else {
-                        GradeValueEditor(
-                            grade = grade,
-                            resetVersion = resetVersion,
-                            onValueChange = { value -> onValueChange(grade.id, value) }
-                        )
-                    }
-                } else if (ccComponents.isNotEmpty()) {
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                    Text(
-                        text = stringResource(R.string.grades_cc_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    ccComponents.forEach { component ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = component.subject.orUntitled(),
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            val valText = if (component.value != null) {
-                                stringResource(R.string.grades_value_format, formatNumber(component.value), formatNumber(component.scale))
-                            } else {
-                                stringResource(R.string.grades_no_grade)
-                            }
-                            Text(
-                                text = valText,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                    }
-                    ccAverage?.let {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        LabelValue(R.string.grades_cc_average, stringResource(R.string.grades_value_format, formatNumber(it), "20"))
-                    }
-                }
-                
-                if (!simulationMode) examComponent?.let { exam ->
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                    Text(
-                        text = stringResource(R.string.grades_exam_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = exam.subject.orUntitled(),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        val valText = if (exam.value != null) {
-                            stringResource(R.string.grades_value_format, formatNumber(exam.value), formatNumber(exam.scale))
-                        } else {
-                            stringResource(R.string.grades_no_grade)
-                        }
-                        Text(
-                            text = valText,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
-                }
-                
-                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                val averageText = when {
-                    grade.value != null -> stringResource(R.string.grades_value_format, formatNumber(grade.value), formatNumber(grade.scale))
-                    grade.gradeLetter != null -> grade.gradeLetter
-                    else -> stringResource(R.string.grades_no_grade)
-                }
-                LabelValue(R.string.grades_average, averageText)
-                LabelValue(R.string.grades_coefficient, if (grade.isNotCounted()) stringResource(R.string.grades_not_counted) else formatNumber(grade.coefficient))
-                LabelValue(R.string.common_date, formatDate(grade.date))
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_close))
-            }
-        }
+    Text(
+        "${formatInstant(start)} – $endLabel",
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary
     )
 }
 
 @Composable
 internal fun AbsenceCard(
     absence: Absence,
+    showReason: Boolean = false,
     onOpen: (() -> Unit)? = null
 ) {
     CompactCard(
         modifier = if (onOpen == null) Modifier else Modifier.clickable(onClick = onOpen)
     ) {
-        Text(
-            text = absence.courseName.orUntitled(),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold
-        )
-        Text(formatInstant(absence.startsAt))
-        LabelValue(R.string.absences_end, formatInstant(absence.endsAt))
-        LabelValue(
+        CardHeading(absence.courseName, Icons.Rounded.EventBusy, onOpen != null)
+        TimeRange(absence.startsAt, absence.endsAt)
+        ColoredLabelValue(
             R.string.absences_status,
-            if (absence.justified) stringResource(R.string.absences_justified) else stringResource(R.string.absences_unjustified)
+            stringResource(if (absence.justified) R.string.absences_justified else R.string.absences_unjustified),
+            if (absence.justified) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
         )
+        if (showReason) {
+            absence.reason?.takeIf { it.isNotBlank() }?.let { LabelValue(R.string.absences_reason, it) }
+        }
         if (!absence.period.isNullOrBlank()) {
             LabelValue(R.string.common_period, absence.period)
         }
@@ -3636,11 +2626,7 @@ internal fun CourseCard(
     }
 
     CompactCard {
-        Text(
-            text = course.name.orUntitled(),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold
-        )
+        CardHeading(course.name, Icons.Rounded.MenuBook, actionable = false)
         LabelValue(R.string.courses_teacher, course.teacher.orEmpty())
         LabelValue(R.string.profile_year, course.year.orEmpty())
         LabelValue(R.string.common_period, course.period.orEmpty())
@@ -3712,7 +2698,7 @@ internal fun CourseCard(
                     }
                     TextButton(
                         onClick = {
-                            if (Build.VERSION.SDK_INT in Build.VERSION_CODES.O..Build.VERSION_CODES.P &&
+                            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
                                 ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
                                 PackageManager.PERMISSION_GRANTED
                             ) {
@@ -3804,17 +2790,16 @@ private fun CourseFilesDialog(
 
 @Composable
 private fun StepItem(step: ProjectStep) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable(step.id) { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { expanded = !expanded }
-            .padding(vertical = 4.dp)
+            .clickable(role = Role.Button) { expanded = !expanded }
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
         ) {
             Text(
                 text = step.title.orUntitled(),
@@ -3842,78 +2827,60 @@ private fun StepItem(step: ProjectStep) {
 @Composable
 internal fun ProjectCard(
     project: Project,
+    compact: Boolean = false,
     onOpen: () -> Unit = {}
 ) {
+    AssignmentCard(project.toAssignment(), compact, onOpen)
+}
+
+@Composable
+internal fun PracticalCard(practical: Practical, compact: Boolean = false, onOpen: () -> Unit = {}) {
+    AssignmentCard(practical.toAssignment(), compact, onOpen)
+}
+
+@Composable
+private fun PracticalSessionInfo(session: PracticalSession) {
+    LabelValue(R.string.practicals_start, formatInstant(session.start))
+    LabelValue(R.string.practicals_end, formatInstant(session.end))
+    LabelValue(R.string.agenda_room, session.room.orEmpty())
+}
+
+@Composable
+private fun AssignmentCard(project: AssignmentUi, compact: Boolean, onOpen: () -> Unit) {
     CompactCard(modifier = Modifier.clickable(onClick = onOpen)) {
-        Text(
-            text = project.name.orUntitled(),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                LabelValue(R.string.projects_course, project.courseName.orEmpty())
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                LabelValue(R.string.projects_status, project.status.orEmpty())
-                LabelValue(R.string.projects_deadline, formatInstant(project.deadline))
-            }
-        }
-        LabelValue(R.string.projects_files, project.fileCount.toString())
-        Spacer(Modifier.height(4.dp))
-        ProjectProgress(project)
-        project.steps.forEach { step ->
-            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+        val icon = if (project.session == null) Icons.Rounded.Work else Icons.Rounded.Science
+        CardHeading(project.name, icon, actionable = true, subtitle = project.courseName)
+        project.session?.let { PracticalSessionInfo(it) }
+        ProjectDeadline(project.deadline)
+        LabelValue(R.string.projects_status, project.status.orEmpty())
+        project.fileCount?.let { LabelValue(R.string.projects_files, it.toString()) }
+        if (project.steps.isNotEmpty() || project.session == null) ProjectProgress(project)
+        if (!compact) project.steps.forEach { step ->
+            HorizontalDivider()
             StepItem(step)
         }
     }
 }
 
 @Composable
-private fun ProjectProgress(project: Project) {
-    val progress = remember(project) { project.progress() }
-    Text(
-        text = stringResource(R.string.projects_progress),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-    LinearProgressIndicator(
-        progress = { progress.fraction.toFloat() },
-        modifier = Modifier.fillMaxWidth().clip(CircleShape)
-    )
-    Text(
-        text = if (progress.totalSteps == 0) {
-            stringResource(R.string.projects_no_steps)
-        } else {
-            stringResource(R.string.projects_steps_completed, progress.completedSteps, progress.totalSteps)
-        },
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-}
-
-@Composable
-private fun ProjectDetailsDialog(
-    project: Project,
+internal fun AssignmentDetailsDialog(
+    display: DisplayOptions,
+    project: AssignmentUi,
     documents: List<AcademicDocument>,
     downloadingDocumentIds: Set<String>,
     documentDownloadProgress: Map<String, Float?>,
     onOpenDocument: (AcademicDocument) -> Unit,
     onDownloadDocument: (AcademicDocument) -> Unit,
     onDeposit: (String) -> Unit,
-    messageStates: Map<String, FeatureUiState<List<ProjectMessage>>>,
-    onLoadMessages: (String) -> Unit,
-    onSendMessage: (String, String) -> Unit,
+    messageStates: Map<String, FeatureUiState<List<ProjectMessage>>> = emptyMap(),
+    onLoadMessages: (String) -> Unit = {},
+    onSendMessage: (String, String) -> Unit = { _, _ -> },
+    directory: List<DirectoryPerson> = emptyList(),
     onJoinGroup: ((String) -> Unit)? = null,
     onLeaveGroup: ((String) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
-    var selectedStepId by remember(project.id) { mutableStateOf(project.steps.firstOrNull()?.id) }
     var chatGroup by remember(project.id) { mutableStateOf<ProjectGroup?>(null) }
-    val selectedStep = project.steps.firstOrNull { it.id == selectedStepId }
     chatGroup?.let { group ->
         ProjectChatDialog(
             group = group,
@@ -3923,163 +2890,90 @@ private fun ProjectDetailsDialog(
             onDismiss = { chatGroup = null }
         )
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.projects_detail_title)) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = project.name.orUntitled(),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                LabelValue(R.string.projects_course, project.courseName.orEmpty())
-                LabelValue(R.string.projects_group, project.groupName.orEmpty())
-                project.groupMode?.takeIf { it.isNotBlank() }?.let {
-                    LabelValue(R.string.projects_group_mode, it)
+    val openChat: ((ProjectGroup) -> Unit)? = if (project.session == null) {
+        { group -> chatGroup = group }
+    } else null
+    val mine = project.groups.firstOrNull { it.isMine }
+    val sharedFiles = documents.filter { it.groupId == null }
+    val groupFiles = if (mine == null) emptyList() else documents.filter { it.groupId == mine.id }
+    var showGroups by rememberSaveable(project.id) { mutableStateOf(false) }
+    val photos = remember(directory, display.projectMemberPhotos) {
+        if (display.projectMemberPhotos) MemberPhotos(directory) else null
+    }
+    val presentation = remember(display, project.maxStudents, project.year, photos) {
+        GroupPresentation(display, project.maxStudents, project.year, photos)
+    }
+    if (showGroups) {
+        AllGroupsDialog(
+            groups = project.groups,
+            documents = documents,
+            downloadingDocumentIds = downloadingDocumentIds,
+            documentDownloadProgress = documentDownloadProgress,
+            onOpenDocument = onOpenDocument,
+            onDownloadDocument = onDownloadDocument,
+            onOpenChat = openChat,
+            onJoinGroup = onJoinGroup,
+            onLeaveGroup = onLeaveGroup,
+            presentation = presentation,
+            onDismiss = { showGroups = false }
+        )
+    }
+    ProjectReader(project, sharedFiles.isNotEmpty(), display, onDismiss) { section ->
+        when (section) {
+            ProjectSection.Details -> {
+                project.session?.let { PracticalSessionInfo(it) }
+                LabelValue(R.string.project_team_label, mine?.name ?: project.groupName.orEmpty())
+                LabelValue(R.string.projects_group_mode, project.groupMode.orEmpty())
+                val minimum = project.minStudents
+                val maximum = project.maxStudents?.takeIf { it > 0 }
+                val participants = when {
+                    minimum != null && maximum != null && minimum > maximum -> ""
+                    minimum != null && minimum == maximum -> minimum.toString()
+                    minimum != null && maximum != null -> stringResource(R.string.project_group_range, minimum, maximum)
+                    minimum != null -> stringResource(R.string.project_group_min, minimum)
+                    maximum != null -> stringResource(R.string.project_group_max, maximum)
+                    else -> ""
                 }
+                LabelValue(R.string.project_group_participants, participants)
                 LabelValue(R.string.projects_status, project.status.orEmpty())
-                LabelValue(R.string.projects_deadline, formatInstant(project.deadline))
-                LabelValue(R.string.projects_files, project.fileCount.toString())
-                
-                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                ProjectProgress(project)
-                
-                if (project.steps.isNotEmpty()) {
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                    Text(
-                        text = stringResource(R.string.projects_steps_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        project.steps.forEach { step ->
-                            FilterChip(
-                                selected = selectedStepId == step.id,
-                                onClick = { selectedStepId = step.id },
-                                label = { Text(step.title.orUntitled()) }
-                            )
-                        }
-                    }
-                    selectedStep?.let { step ->
-                        CompactCard {
-                            Text(step.title.orUntitled(), fontWeight = FontWeight.Medium)
-                            LabelValue(R.string.projects_deadline, formatInstant(step.deadline))
-                            LabelValue(R.string.projects_status, step.status.orEmpty())
-                        }
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        project.steps.forEach { step ->
-                            StepItem(step)
-                        }
-                    }
+                project.fileCount?.let { LabelValue(R.string.projects_files_title, it.toString()) }
+            }
+            ProjectSection.Team -> {
+                if (mine != null) {
+                    ProjectMembers(mine, presentation, openChat?.let { open -> { open(mine) } })
                 }
-                val myGroupId = project.groups.firstOrNull { it.isMine }?.id
-                if (project.groups.isNotEmpty()) {
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                    Text(
-                        text = stringResource(R.string.projects_groups_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    val myGroup = project.groups.firstOrNull { it.isMine }
-                    if (myGroup != null) {
-                        CompactCard {
-                            Text(
-                                text = stringResource(R.string.projects_my_group, myGroup.name),
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = myGroup.students.joinToString(", ").ifBlank { stringResource(R.string.projects_group_empty) },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Button(
-                                onClick = { onDeposit(myGroup.id) },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(Icons.Rounded.UploadFile, contentDescription = null)
-                                Spacer(Modifier.width(8.dp))
-                                Text(stringResource(R.string.deposit_document))
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            OutlinedButton(
-                                onClick = { chatGroup = myGroup },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(Icons.Rounded.Forum, contentDescription = null)
-                                Spacer(Modifier.width(8.dp))
-                                Text(stringResource(R.string.projects_chat_open))
-                            }
-                        }
-                    }
-                    var showAllGroupsDialog by remember { mutableStateOf(false) }
-                    if (showAllGroupsDialog) {
-                        AllGroupsDialog(
-                            groups = project.groups,
-                            documents = documents,
-                            downloadingDocumentIds = downloadingDocumentIds,
-                            documentDownloadProgress = documentDownloadProgress,
-                            onOpenDocument = onOpenDocument,
-                            onDownloadDocument = onDownloadDocument,
-                            onOpenChat = { chatGroup = it },
-                            onJoinGroup = onJoinGroup,
-                            onLeaveGroup = onLeaveGroup,
-                            maxStudents = project.maxStudents,
-                            onDismiss = { showAllGroupsDialog = false }
-                        )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    OutlinedButton(
-                        onClick = { showAllGroupsDialog = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(stringResource(R.string.projects_view_all_groups))
-                    }
-                }
-                val visibleDocuments = remember(documents, myGroupId) {
-                    documents.filter { it.groupId == null || it.groupId == myGroupId }
-                }
-                if (visibleDocuments.isNotEmpty()) {
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                    Text(
-                        text = stringResource(R.string.projects_files_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    val groupedDocuments = remember(visibleDocuments) {
-                        visibleDocuments.groupBy { it.category?.trim()?.takeIf(String::isNotBlank) }
-                    }
-                    val uncategorizedLabel = stringResource(R.string.documents_uncategorized)
-                    groupedDocuments.forEach { (category, docs) ->
-                        DocumentGroupSection(
-                            title = category ?: uncategorizedLabel,
-                            documents = docs,
-                            downloadingDocumentIds = downloadingDocumentIds,
-                            documentDownloadProgress = documentDownloadProgress,
-                            showDownloadButton = true,
-                            onOpenDocument = onOpenDocument,
-                            onDownloadDocument = onDownloadDocument
-                        )
-                    }
+                OutlinedButton(onClick = { showGroups = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.projects_view_all_groups))
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_close))
+            ProjectSection.Submissions, ProjectSection.Files -> {
+                val submissions = section == ProjectSection.Submissions
+                if (submissions && mine != null) {
+                    Text(stringResource(R.string.projects_my_group, mine.name), style = MaterialTheme.typography.titleMedium)
+                    Button(onClick = { onDeposit(mine.id) }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Rounded.UploadFile, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.deposit_document))
+                    }
+                }
+                val files = if (submissions) groupFiles else sharedFiles
+                val fallback = if (submissions) R.string.project_group_files else R.string.project_shared_files
+                files.groupBy { it.category?.trim()?.takeIf(String::isNotBlank) }.forEach { (category, docs) ->
+                    DocumentGroupSection(
+                        title = category ?: stringResource(fallback),
+                        documents = docs,
+                        downloadingDocumentIds = downloadingDocumentIds,
+                        documentDownloadProgress = documentDownloadProgress,
+                        showDownloadButton = true,
+                        initiallyExpanded = true,
+                        onOpenDocument = onOpenDocument,
+                        onDownloadDocument = onDownloadDocument
+                    )
+                }
             }
+            ProjectSection.Instructions -> Unit
         }
-    )
+    }
 }
 
 @Composable
@@ -4093,7 +2987,7 @@ private fun AllGroupsDialog(
     onOpenChat: ((ProjectGroup) -> Unit)? = null,
     onJoinGroup: ((String) -> Unit)? = null,
     onLeaveGroup: ((String) -> Unit)? = null,
-    maxStudents: Int? = null,
+    presentation: GroupPresentation,
     onDismiss: () -> Unit
 ) {
     val sortedGroups = remember(groups) {
@@ -4104,96 +2998,82 @@ private fun AllGroupsDialog(
         )
     }
     val alreadyInAGroup = groups.any { it.isMine }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.projects_groups_title)) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                sortedGroups.forEach { group ->
-                    CompactCard {
-                        Text(
-                            text = if (group.isMine) {
-                                stringResource(R.string.projects_my_group, group.name)
-                            } else {
-                                group.name
-                            },
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Text(
-                            text = group.students.joinToString(", ").ifBlank { stringResource(R.string.projects_group_empty) },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        
-                        val groupDocs = documents.filter { it.groupId == group.id }
-                        if (groupDocs.isNotEmpty()) {
-                            Spacer(Modifier.height(4.dp))
-                            DocumentGroupSection(
-                                title = stringResource(R.string.projects_deliverables_label),
-                                documents = groupDocs,
-                                downloadingDocumentIds = downloadingDocumentIds,
-                                documentDownloadProgress = documentDownloadProgress,
-                                showDownloadButton = group.isMine,
-                                onOpenDocument = onOpenDocument,
-                                onDownloadDocument = onDownloadDocument
-                            )
-                        }
+    DetailDialog(stringResource(R.string.projects_groups_title), onDismiss) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            groupItems(sortedGroups, presentation.display.separateEmptyGroups) { group ->
+                CompactCard {
+                    Text(
+                        text = if (group.isMine) {
+                            stringResource(R.string.projects_my_group, group.name)
+                        } else {
+                            group.name
+                        },
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    GroupRoster(group, presentation)
 
-                        if (group.isMine && onLeaveGroup != null) {
-                            Spacer(Modifier.height(8.dp))
-                            onOpenChat?.let { openChat ->
-                                OutlinedButton(
-                                    onClick = { openChat(group) },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(Icons.Rounded.Forum, contentDescription = null)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(stringResource(R.string.projects_chat_open))
-                                }
-                                Spacer(Modifier.height(8.dp))
-                            }
+                    val groupDocs = documents.filter { it.groupId == group.id }
+                    if (groupDocs.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        DocumentGroupSection(
+                            title = stringResource(R.string.projects_deliverables_label),
+                            documents = groupDocs,
+                            downloadingDocumentIds = downloadingDocumentIds,
+                            documentDownloadProgress = documentDownloadProgress,
+                            showDownloadButton = group.isMine,
+                            onOpenDocument = onOpenDocument,
+                            onDownloadDocument = onDownloadDocument
+                        )
+                    }
+
+                    if (group.isMine) {
+                        onOpenChat?.let { openChat ->
                             OutlinedButton(
-                                onClick = { onLeaveGroup(group.id) },
+                                onClick = { openChat(group) },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Icon(Icons.Rounded.Logout, contentDescription = null)
+                                Icon(Icons.Rounded.Forum, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
-                                Text(stringResource(R.string.group_leave))
+                                Text(stringResource(R.string.projects_chat_open))
                             }
-                        } else if (!group.isMine && !alreadyInAGroup && onJoinGroup != null) {
-                            val isFull = maxStudents != null && group.students.size >= maxStudents
-                            Spacer(Modifier.height(8.dp))
-                            if (isFull) {
-                                Text(
-                                    text = stringResource(R.string.group_full),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            } else {
-                                Button(
-                                    onClick = { onJoinGroup(group.id) },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(Icons.Rounded.GroupAdd, contentDescription = null)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(stringResource(R.string.group_join))
-                                }
+                        }
+                        if (onLeaveGroup != null) OutlinedButton(
+                            onClick = { onLeaveGroup(group.id) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.Logout, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.group_leave))
+                        }
+                    } else if (!group.isMine && !alreadyInAGroup && onJoinGroup != null) {
+                        val isFull = presentation.capacity?.let { group.students.size >= it } == true
+                        Spacer(Modifier.height(8.dp))
+                        if (isFull) {
+                            Text(
+                                text = stringResource(R.string.group_full),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        } else {
+                            Button(
+                                onClick = { onJoinGroup(group.id) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Rounded.GroupAdd, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.group_join))
                             }
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_close))
-            }
         }
-    )
+    }
 }
 
 @Composable
@@ -4291,66 +3171,17 @@ private fun ProjectMessageRow(message: ProjectMessage) {
 }
 
 @Composable
-private fun PracticalProgress(practical: Practical) {
-    val progress = remember(practical) { practical.progress() }
-    Text(
-        text = stringResource(R.string.projects_progress),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-    LinearProgressIndicator(
-        progress = { progress.fraction.toFloat() },
-        modifier = Modifier.fillMaxWidth().clip(CircleShape)
-    )
-    Text(
-        text = if (progress.totalSteps == 0) {
-            stringResource(R.string.projects_no_steps)
-        } else {
-            stringResource(R.string.projects_steps_completed, progress.completedSteps, progress.totalSteps)
-        },
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-}
-
-@Composable
-internal fun PracticalCard(
-    practical: Practical,
-    onOpen: () -> Unit = {}
-) {
-    CompactCard(modifier = Modifier.clickable(onClick = onOpen)) {
-        Text(
-            text = practical.name.orUntitled(),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold
-        )
-        LabelValue(R.string.practicals_course, practical.courseName.orEmpty())
-        LabelValue(R.string.practicals_start, formatInstant(practical.startsAt))
-        LabelValue(R.string.practicals_end, formatInstant(practical.endsAt))
-        LabelValue(R.string.agenda_room, practical.room.orEmpty())
-        LabelValue(R.string.projects_status, practical.status.orEmpty())
-        if (practical.steps.isNotEmpty()) {
-            Spacer(Modifier.height(4.dp))
-            PracticalProgress(practical)
-            practical.steps.forEach { step ->
-                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                StepItem(step)
-            }
-        }
-    }
-}
-
-@Composable
 private fun DocumentGroupSection(
     title: String,
     documents: List<AcademicDocument>,
     downloadingDocumentIds: Set<String>,
     documentDownloadProgress: Map<String, Float?>,
     showDownloadButton: Boolean,
+    initiallyExpanded: Boolean = false,
     onOpenDocument: (AcademicDocument) -> Unit,
     onDownloadDocument: (AcademicDocument) -> Unit
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable(title) { mutableStateOf(initiallyExpanded) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier
@@ -4588,19 +3419,14 @@ private fun Context.hasCalendarPermissions(): Boolean {
         ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
 }
 
-private fun String.toGradeNumber(): Double? {
-    return trim().replace(',', '.').toDoubleOrNull()?.takeIf { it >= 0.0 }
-}
-
 private enum class LanguageOption(@StringRes val title: Int, val languageTag: String?) {
     System(R.string.settings_language_system, null),
     French(R.string.settings_language_french, "fr"),
     English(R.string.settings_language_english, "en")
 }
 
-private val GRID_HOUR_HEIGHT = 56.dp
-private val GRID_TIME_GUTTER = 44.dp
-private val GRID_DAY_MIN_WIDTH = 96.dp
+private val GRID_TIME_GUTTER = 32.dp
+private val COURSE_PREFIX = Regex("""^(?:[MLB]\d|[A-Z]{2,6}\d)\s*[-–·]\s*(?:[TGS]\d+\s*[-–·]\s*)?""", RegexOption.IGNORE_CASE)
 
 private val EVENT_PALETTE = listOf(
     Color(0xFF039BE5), Color(0xFF0B8043), Color(0xFFD50000),
@@ -4677,116 +3503,101 @@ private fun layoutDayEvents(events: List<AgendaEvent>, zone: ZoneId): List<DayLa
 }
 
 @Composable
-private fun AgendaWeekGrid(
+internal fun AgendaWeekGrid(
     weekStart: LocalDate,
     events: List<AgendaEvent>,
     colorMode: AgendaColorMode,
+    display: DisplayOptions = DisplayOptions(),
     onOpen: (AgendaEvent) -> Unit
 ) {
     val zone = remember { ZoneId.systemDefault() }
-    val days = remember(weekStart) { (0 until 6).map { weekStart.plusDays(it.toLong()) } }
-    val eventsByDay = remember(events, days) {
-        val byDate = events.groupBy { it.startsAt.atZone(zone).toLocalDate() }
-        days.associateWith { byDate[it].orEmpty() }
+    val days = remember(weekStart) { List(5) { weekStart.plusDays(it.toLong()) } }
+    val byDate = remember(events, zone) { events.byStartDate(zone) }
+    val layouts = remember(days, byDate) {
+        days.associateWith { layoutDayEvents(byDate[it].orEmpty(), zone) }
     }
-    val allDayEvents = remember(eventsByDay) { eventsByDay.values.flatten() }
-    val startHour = remember(allDayEvents) {
-        (allDayEvents.minOfOrNull { it.startsAt.atZone(zone).hour } ?: 8).coerceAtMost(8)
-    }
-    val endHour = remember(allDayEvents) {
-        val maxEnd = allDayEvents.maxOfOrNull {
-            val e = it.endsAt.atZone(zone)
-            if (e.minute > 0) e.hour + 1 else e.hour
-        } ?: 19
-        maxEnd.coerceAtLeast(19).coerceAtMost(24)
-    }
-    val rangeStartMin = startHour * 60
-    val hours = remember(startHour, endHour) { (startHour until endHour).toList() }
-    val totalHeight = GRID_HOUR_HEIGHT * hours.size
-    val maxBodyHeight = (LocalConfiguration.current.screenHeightDp * 0.7f).dp
-    val bodyHeight = if (totalHeight < maxBodyHeight) totalHeight else maxBodyHeight
-    val scrollH = rememberScrollState()
+    val blocks = layouts.values.flatten()
+    val start = minOf(8, blocks.minOfOrNull { it.startMin / 60 } ?: 8)
+    val end = maxOf(19, blocks.maxOfOrNull { (it.endMin + 59) / 60 } ?: 19).coerceAtMost(24)
+    val hours = start until end
+    val density = LocalDensity.current
+    val windowHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val hourHeight = ((windowHeight - 260.dp) / 11).coerceIn(48.dp, 64.dp) * density.fontScale.coerceIn(1f, 1.5f)
+    val height = hourHeight * hours.count()
     val locale = currentJavaLocale()
-    val dayFmt = remember(locale) { DateTimeFormatter.ofPattern("EEE d", locale) }
-    val hourFmt = remember(locale) { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale) }
+    val dayFormat = remember(locale) { DateTimeFormatter.ofPattern("EEE", locale) }
     val today = LocalDate.now()
+    val colors = MaterialTheme.colorScheme
 
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        
-        val dayWidth = maxOf(GRID_DAY_MIN_WIDTH, (maxWidth - GRID_TIME_GUTTER) / days.size)
-        Column {
-            Row {
-                Spacer(Modifier.width(GRID_TIME_GUTTER))
-                Row(Modifier.horizontalScroll(scrollH)) {
-                    days.forEach { day ->
-                        val isToday = day == today
-                        Box(
-                            modifier = Modifier.width(dayWidth).padding(4.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = day.format(dayFmt).replaceFirstChar { it.uppercase() },
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
-                                color = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+            Spacer(Modifier.width(GRID_TIME_GUTTER))
+            days.forEach { day ->
+                val selected = day == today
+                Column(
+                    Modifier.weight(1f).clip(MaterialTheme.shapes.medium)
+                        .background(if (selected) colors.primaryContainer else Color.Transparent)
+                        .padding(vertical = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    val color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant
+                    Text(
+                        day.format(dayFormat).trimEnd('.').replaceFirstChar { it.titlecase(locale) },
+                        style = MaterialTheme.typography.labelMedium, color = color, maxLines = 1
+                    )
+                    Text(
+                        day.dayOfMonth.toString(), style = MaterialTheme.typography.titleSmall,
+                        color = if (selected) colors.onPrimaryContainer else colors.onSurface
+                    )
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth()) {
+            Column(Modifier.width(GRID_TIME_GUTTER)) {
+                hours.forEach { hour ->
+                    Text(
+                        "%02d".format(locale, hour),
+                        Modifier.height(hourHeight),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+            }
+            days.forEach { day ->
+                BoxWithConstraints(Modifier.weight(1f).height(height)) {
+                    Column {
+                        hours.forEach { _ ->
+                            Box(
+                                Modifier.fillMaxWidth().height(hourHeight)
+                                    .border(0.5.dp, colors.outlineVariant.copy(alpha = 0.45f))
                             )
                         }
                     }
+                    layouts.getValue(day).forEach { block ->
+                        val laneWidth = maxWidth / block.laneCount
+                        val top = hourHeight * ((block.startMin - start * 60) / 60f)
+                        val duration = hourHeight * ((block.endMin - block.startMin) / 60f)
+                        EventBlock(
+                            block.event, zone, colorMode, display,
+                            Modifier.offset(x = laneWidth * block.lane, y = top)
+                                .width(laneWidth).height(duration.coerceAtLeast(22.dp)).padding(1.dp),
+                            onOpen = { onOpen(block.event) }
+                        )
+                    }
                 }
             }
-            Column(
-                modifier = Modifier.height(bodyHeight).verticalScroll(rememberScrollState())
-            ) {
-                Row {
-                    Column(Modifier.width(GRID_TIME_GUTTER)) {
-                        hours.forEach { h ->
-                            Box(Modifier.height(GRID_HOUR_HEIGHT)) {
-                                Text(
-                                    text = LocalTime.of(h, 0).format(hourFmt),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(end = 4.dp)
-                                )
-                            }
-                        }
-                    }
-                    Row(Modifier.horizontalScroll(scrollH)) {
-                        days.forEach { day ->
-                            Box(
-                                modifier = Modifier
-                                    .width(dayWidth)
-                                    .height(totalHeight)
-                                    .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
-                            ) {
-                                Column {
-                                    hours.forEach { _ ->
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(GRID_HOUR_HEIGHT)
-                                                .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                                        )
-                                    }
-                                }
-                                layoutDayEvents(eventsByDay[day].orEmpty(), zone).forEach { le ->
-                                    val topDp = GRID_HOUR_HEIGHT * ((le.startMin - rangeStartMin) / 60f)
-                                    val hDp = (GRID_HOUR_HEIGHT * ((le.endMin - le.startMin) / 60f)).coerceAtLeast(22.dp)
-                                    val laneW = dayWidth / le.laneCount
-                                    EventBlock(
-                                        event = le.event,
-                                        zone = zone,
-                                        colorMode = colorMode,
-                                        modifier = Modifier
-                                            .offset(x = laneW * le.lane, y = topDp)
-                                            .width(laneW)
-                                            .height(hDp)
-                                            .padding(1.dp),
-                                        onOpen = { onOpen(le.event) }
-                                    )
-                                }
-                            }
-                        }
-                    }
+        }
+        for (offset in 5L..6L) {
+            val day = weekStart.plusDays(offset)
+            val weekend = byDate[day].orEmpty()
+            if (weekend.isNotEmpty()) {
+                Text(
+                    day.format(DateTimeFormatter.ofPattern("EEEE d MMM", locale)).replaceFirstChar { it.titlecase(locale) },
+                    Modifier.padding(top = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium
+                )
+                weekend.forEach { event ->
+                    AgendaEventCard(event, onOpen = { onOpen(event) })
+                    Spacer(Modifier.height(8.dp))
                 }
             }
         }
@@ -4798,57 +3609,47 @@ private fun EventBlock(
     event: AgendaEvent,
     zone: ZoneId,
     colorMode: AgendaColorMode,
+    display: DisplayOptions,
     modifier: Modifier,
     onOpen: () -> Unit
 ) {
-    val timeText = "${timeLabel(event.startsAt, zone)}–${timeLabel(event.endsAt, zone)}"
-    val description = listOfNotNull(
-        event.title.takeIf { it.isNotBlank() },
-        timeText,
-        event.room?.takeIf { it.isNotBlank() }
-    ).joinToString(", ")
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(eventColor(event, colorMode))
+    val start = timeLabel(event.startsAt, zone)
+    val time = "$start–${timeLabel(event.endsAt, zone)}"
+    val room = event.room?.takeIf { display.showGridRooms && it.isNotBlank() }
+    val accent = eventColor(event, colorMode)
+    val colors = MaterialTheme.colorScheme
+    val description = listOfNotNull(event.title, time, room).joinToString(", ")
+    val title = if (display.shortCourseNames) event.title.replaceFirst(COURSE_PREFIX, "").ifBlank { event.title }
+        else event.title
+    BoxWithConstraints(
+        modifier = modifier.clip(MaterialTheme.shapes.extraSmall)
+            .background(accent).padding(start = 3.dp).background(colors.agendaBackground(accent))
             .clickable(onClick = onOpen, role = Role.Button)
             .semantics(mergeDescendants = true) { contentDescription = description }
-            .padding(horizontal = 4.dp, vertical = 2.dp)
+            .padding(horizontal = 3.dp, vertical = 2.dp)
     ) {
+        val style = MaterialTheme.typography.labelSmall
+        val lineHeight = with(LocalDensity.current) { style.lineHeight.toDp() }
+        val lines = (maxHeight / lineHeight).toInt().coerceAtLeast(1)
+        val showRoom = room != null && lines >= 4
+        val titleLines = (lines - (if (showRoom) 2 else 1)).coerceIn(1, 3)
+        val wide = maxWidth >= 82.dp * LocalDensity.current.fontScale
         Column {
             Text(
-                text = event.title.orUntitled(),
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                title.orUntitled(), style = style, fontWeight = FontWeight.SemiBold,
+                color = colors.onSurface, maxLines = titleLines, overflow = TextOverflow.Ellipsis
             )
-            Text(
-                text = "${timeLabel(event.startsAt, zone)}–${timeLabel(event.endsAt, zone)}",
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.85f),
-                maxLines = 1
-            )
-            event.room?.takeIf { it.isNotBlank() }?.let { room ->
+            if (lines >= 2) {
+                Text(if (wide) time else start, style = style, color = colors.onSurfaceVariant, maxLines = 1)
+            }
+            if (showRoom) {
                 Text(
-                    text = room,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.85f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    room.orEmpty(), style = style, color = colors.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
         }
     }
-}
-
-private enum class AgendaMode(@StringRes val title: Int) {
-    Grid(R.string.agenda_mode_grid),
-    Day(R.string.agenda_mode_day),
-    Week7(R.string.agenda_mode_week_7),
-    Month(R.string.agenda_mode_month),
-    List(R.string.agenda_mode_list)
 }
 
 @Composable
@@ -4994,6 +3795,12 @@ private fun String.foldIcsLine(): String {
     return builder.toString()
 }
 
+internal fun List<Course>.coursePeriods(year: String?): List<String> =
+    filter { year == null || it.year == year }
+        .mapNotNull { it.period?.takeIf(String::isNotBlank) }
+        .distinct()
+        .sortedWith { a, b -> comparePeriods(b, a) }
+
 private fun comparePeriods(p1: String, p2: String): Int {
     val year1 = FOUR_DIGITS_REGEX.find(p1)?.value?.toIntOrNull() ?: 0
     val year2 = FOUR_DIGITS_REGEX.find(p2)?.value?.toIntOrNull() ?: 0
@@ -5033,15 +3840,15 @@ private fun ColoredLabelValue(
 }
 
 @Composable
-private fun gradeColor(value: Double?, scale: Double?): Color {
+internal fun gradeColor(value: Double?, scale: Double?): Color {
     val normalized = value?.let { gradeValue ->
         val gradeScale = scale?.takeIf { it > 0.0 } ?: 20.0
         gradeValue / gradeScale * 20.0
     }
     return when {
         normalized == null -> MaterialTheme.colorScheme.onSurfaceVariant
-        normalized >= 10.0 -> Color(0xFF2E7D32)
-        else -> Color(0xFFC62828)
+        normalized >= 10.0 -> MaterialTheme.colorScheme.passingGrade
+        else -> MaterialTheme.colorScheme.error
     }
 }
 
@@ -5188,15 +3995,6 @@ private fun Grade.academicYearLabel(): String {
     return "$startYear-${startYear + 1}"
 }
 
-private fun Course.academicYearLabel(): String? {
-    year?.takeIf { it.isNotBlank() }?.let { startYear ->
-        startYear.toIntOrNull()?.let { return "$it-${it + 1}" }
-        return startYear
-    }
-    ACADEMIC_YEAR_REGEX.find(period.orEmpty())?.value?.replace(" ", "")?.let { return it }
-    return null
-}
-
 private fun Absence.academicYearLabel(): String {
     ACADEMIC_YEAR_REGEX.find(period.orEmpty())?.value?.replace(" ", "")?.let { return it }
     val date = startsAt.atZone(ZoneId.systemDefault()).toLocalDate()
@@ -5217,149 +4015,6 @@ private fun Absence.semesterLabel(): String? {
     return period?.semesterLabel()
 }
 
-private fun Course.semesterLabel(): String? {
-    return period?.semesterLabel()
-}
-
 private fun String.semesterLabel(): String? {
     return SEMESTER_REGEX.find(this)?.value
-}
-
-@Composable
-private fun PracticalDetailsDialog(
-    practical: Practical,
-    documents: List<AcademicDocument>,
-    downloadingDocumentIds: Set<String>,
-    documentDownloadProgress: Map<String, Float?>,
-    onOpenDocument: (AcademicDocument) -> Unit,
-    onDownloadDocument: (AcademicDocument) -> Unit,
-    onDeposit: (String) -> Unit,
-    onJoinGroup: ((String) -> Unit)? = null,
-    onLeaveGroup: ((String) -> Unit)? = null,
-    onDismiss: () -> Unit
-) {
-    val myGroupId = practical.groups.firstOrNull { it.isMine }?.id
-    val visibleDocuments = remember(documents, myGroupId) {
-        documents.filter { it.groupId == null || it.groupId == myGroupId }
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.practicals_detail_title)) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = practical.name.orUntitled(),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                LabelValue(R.string.practicals_course, practical.courseName.orEmpty())
-                LabelValue(R.string.practicals_start, formatInstant(practical.startsAt))
-                LabelValue(R.string.practicals_end, formatInstant(practical.endsAt))
-                LabelValue(R.string.agenda_room, practical.room.orEmpty())
-                LabelValue(R.string.projects_status, practical.status.orEmpty())
-
-                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                PracticalProgress(practical)
-
-                if (practical.steps.isNotEmpty()) {
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                    Text(
-                        text = stringResource(R.string.projects_steps_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        practical.steps.forEach { step ->
-                            StepItem(step)
-                        }
-                    }
-                }
-
-                if (practical.groups.isNotEmpty()) {
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                    Text(
-                        text = stringResource(R.string.projects_groups_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    val myGroup = practical.groups.firstOrNull { it.isMine }
-                    if (myGroup != null) {
-                        CompactCard {
-                            Text(
-                                text = stringResource(R.string.projects_my_group, myGroup.name),
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = myGroup.students.joinToString(", ").ifBlank { stringResource(R.string.projects_group_empty) },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Button(
-                                onClick = { onDeposit(myGroup.id) },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(Icons.Rounded.UploadFile, contentDescription = null)
-                                Spacer(Modifier.width(8.dp))
-                                Text(stringResource(R.string.deposit_document))
-                            }
-                        }
-                    }
-                    var showAllGroupsDialog by remember { mutableStateOf(false) }
-                    if (showAllGroupsDialog) {
-                        AllGroupsDialog(
-                            groups = practical.groups,
-                            documents = documents,
-                            downloadingDocumentIds = downloadingDocumentIds,
-                            documentDownloadProgress = documentDownloadProgress,
-                            onOpenDocument = onOpenDocument,
-                            onDownloadDocument = onDownloadDocument,
-                            onJoinGroup = onJoinGroup,
-                            onLeaveGroup = onLeaveGroup,
-                            onDismiss = { showAllGroupsDialog = false }
-                        )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    OutlinedButton(
-                        onClick = { showAllGroupsDialog = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(stringResource(R.string.projects_view_all_groups))
-                    }
-                }
-
-                if (visibleDocuments.isNotEmpty()) {
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                    Text(
-                        text = stringResource(R.string.projects_files_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    val groupedDocuments = remember(visibleDocuments) {
-                        visibleDocuments.groupBy { it.category?.trim()?.takeIf(String::isNotBlank) }
-                    }
-                    val uncategorizedLabel = stringResource(R.string.documents_uncategorized)
-                    groupedDocuments.forEach { (category, docs) ->
-                        DocumentGroupSection(
-                            title = category ?: uncategorizedLabel,
-                            documents = docs,
-                            downloadingDocumentIds = downloadingDocumentIds,
-                            documentDownloadProgress = documentDownloadProgress,
-                            showDownloadButton = true,
-                            onOpenDocument = onOpenDocument,
-                            onDownloadDocument = onDownloadDocument
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_close))
-            }
-        }
-    )
 }

@@ -15,6 +15,7 @@ import com.elg.studly.adapters.secondary.repository.OfflineFirstStudentDataRepos
 import com.elg.studly.adapters.secondary.security.DatabasePassphraseStore
 import com.elg.studly.adapters.secondary.settings.AppSettingsRepository
 import com.elg.studly.adapters.secondary.storage.MygesDatabase
+import com.elg.studly.adapters.secondary.storage.migration13To14
 import com.elg.studly.adapters.secondary.storage.StudentDao
 import com.elg.studly.adapters.secondary.storage.deletePlaintextDatabaseIfPresent
 import com.elg.studly.application.ports.CalendarSyncPort
@@ -132,6 +133,7 @@ object DependencyModule {
         deletePlaintextDatabaseIfPresent(context, DATABASE_NAME)
         return Room.databaseBuilder(context, MygesDatabase::class.java, DATABASE_NAME)
             .openHelperFactory(SupportOpenHelperFactory(databasePassphraseStore.readOrCreate()))
+            .addMigrations(migration13To14)
             .fallbackToDestructiveMigration()
             .build()
     }

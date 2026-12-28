@@ -9,24 +9,14 @@ import com.elg.studly.adapters.secondary.api.htmlToPlainText
 import com.elg.studly.adapters.secondary.api.mimeTypeToFileExtension
 import com.elg.studly.adapters.secondary.api.toAbsences
 import com.elg.studly.adapters.secondary.api.toAgendaEvents
-import com.elg.studly.adapters.secondary.api.toClassIds
 import com.elg.studly.adapters.secondary.api.toClassInfos
-import com.elg.studly.adapters.secondary.api.toCourseSyllabus
-import com.elg.studly.adapters.secondary.api.toCourses
 import com.elg.studly.adapters.secondary.api.toDirectoryPeople
-import com.elg.studly.adapters.secondary.api.toDocuments
 import com.elg.studly.adapters.secondary.api.toGrades
 import com.elg.studly.adapters.secondary.api.toEvents
 import com.elg.studly.adapters.secondary.api.toNews
-import com.elg.studly.adapters.secondary.api.toNextProjectStepProjects
-import com.elg.studly.adapters.secondary.api.toPracticals
 import com.elg.studly.adapters.secondary.api.toProfile
-import com.elg.studly.adapters.secondary.api.toPracticalDocuments
-import com.elg.studly.adapters.secondary.api.toProjectDocuments
 import com.elg.studly.adapters.secondary.api.toProjectMessages
-import com.elg.studly.adapters.secondary.api.toProjects
 import com.elg.studly.adapters.secondary.api.toYears
-import com.elg.studly.adapters.secondary.storage.ProjectGroupEntity
 import com.elg.studly.adapters.secondary.storage.StudentDao
 import com.elg.studly.adapters.secondary.storage.toDomain
 import com.elg.studly.adapters.secondary.storage.toEntity
@@ -35,6 +25,8 @@ import com.elg.studly.adapters.secondary.storage.toStepEntities
 import com.elg.studly.application.ports.NotificationScheduler
 import com.elg.studly.application.ports.SettingsRepository
 import com.elg.studly.application.ports.StudentDataRepository
+import com.elg.studly.application.usecase.StudentSyncProgress
+import com.elg.studly.application.usecase.isFeatureDue
 import com.elg.studly.domain.model.Absence
 import com.elg.studly.domain.model.AcademicDocument
 import com.elg.studly.domain.model.AgendaEvent
@@ -45,27 +37,32 @@ import com.elg.studly.domain.model.DashboardSummary
 import com.elg.studly.domain.model.DirectoryPerson
 import com.elg.studly.domain.model.DirectoryRole
 import com.elg.studly.domain.model.Grade
-import com.elg.studly.domain.model.mainGrades
 import com.elg.studly.domain.model.NewsItem
 import com.elg.studly.domain.model.Practical
 import com.elg.studly.domain.model.Project
-import com.elg.studly.domain.model.ProjectGroup
+import com.elg.studly.domain.model.RefreshIntervals
 import com.elg.studly.domain.model.StudentEvent
 import com.elg.studly.domain.model.StudentProfile
 import com.elg.studly.domain.model.SyncFeature
+import dagger.Lazy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -79,7 +76,6 @@ import java.net.URLDecoder
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.Year
@@ -88,7 +84,6 @@ import java.nio.charset.StandardCharsets
 import java.util.Base64
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.math.max
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -98,97 +93,71 @@ import kotlinx.serialization.json.jsonPrimitive
 @Singleton
 class OfflineFirstStudentDataRepository @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val api: MyGesApiService,
-    private val dao: StudentDao,
+    private val apiProvider: Lazy<MyGesApiService>,
+    private val daoProvider: Lazy<StudentDao>,
     private val settingsRepository: SettingsRepository,
-    private val notificationScheduler: NotificationScheduler
+    private val notificationScheduler: NotificationScheduler,
+    private val syncProgress: StudentSyncProgress
 ) : StudentDataRepository {
-    private val fetchSemaphore = Semaphore(MAX_CONCURRENT_FETCHES)
+    private val api get() = apiProvider.get()
+    private val dao get() = daoProvider.get()
+    private val requests = SyncRequests()
+    private val academics by lazy { AcademicDataSource(api, requests) }
     private val syncMutex = Mutex()
 
-    override fun observeDashboard(): Flow<DashboardSummary> {
-        return combine(
+    // Resolving the DAO loads SQLCipher and reads the database key from the keystore.
+    private fun <T> localFlow(query: () -> Flow<T>): Flow<T> =
+        flow { emitAll(query()) }.buffer(0).flowOn(Dispatchers.IO)
+
+    override fun observeDashboard(): Flow<DashboardSummary> = localFlow {
+        combine(
             dao.observeProfile(),
-            observeAgenda(),
-            observeGrades(),
-            observeAbsences(),
-            observeProjects()
-        ) { profile, agenda, grades, absences, projects ->
-            DashboardLocalData(profile, agenda, grades, absences, projects)
-        }.combine(settingsRepository.settings) { localData, settings ->
-            val now = Instant.now()
+            dao.observeDashboardEvent(System::currentTimeMillis),
+            dao.observeGrades().map { it.cachedDashboardGrades() }.distinctUntilChanged(),
+            dao.observeLatestAbsence(),
+            dao.observeDueProjects(System::currentTimeMillis)
+        ) { profile, event, grades, absence, projects ->
             DashboardSummary(
-                profile = localData.profile?.toDomain(),
-                nextEvent = localData.agenda.firstOrNull { it.endsAt.isAfter(now) },
-                latestGrades = localData.grades.filter { it.value != null }.mainGrades()
-                    .sortedWith(compareByDescending<Grade> { it.date }.thenByDescending { it.id }).take(3),
-                recentAbsences = localData.absences.sortedByDescending { it.startsAt }.take(1),
-                dueProjects = localData.projects
-                    .filter { project ->
-                        project.name.isNotBlank() && (
-                            project.deadline?.isAfter(now) == true ||
-                            project.steps.any { it.deadline?.isAfter(now) == true }
-                        )
-                    }
-                    .sortedBy { project ->
-                        listOfNotNull(
-                            project.deadline?.takeIf { it.isAfter(now) },
-                            project.steps.mapNotNull { it.deadline }.filter { it.isAfter(now) }.minOrNull()
-                        ).minOrNull()
-                    }
-                    .take(3),
-                lastSyncAt = settings.lastSyncAt
+                profile = profile?.toDomain(),
+                nextEvent = event,
+                latestGrades = grades,
+                recentAbsences = listOfNotNull(absence?.toDomain()),
+                dueProjects = projects,
+                lastSyncAt = null
             )
+        }.combine(settingsRepository.settings.map { it.lastSyncAt }.distinctUntilChanged()) { summary, lastSyncAt ->
+            summary.copy(lastSyncAt = lastSyncAt)
         }
     }
 
-    override fun observeAgenda(): Flow<List<AgendaEvent>> {
-        return dao.observeAgenda().map { events -> events.map { it.toDomain() } }
-    }
+    override fun observeAgenda(): Flow<List<AgendaEvent>> = localFlow { dao.observeAgenda().mapRows { it.toDomain() } }
+    override fun observeGrades(): Flow<List<Grade>> = localFlow { dao.observeGrades().mapRows { it.toDomain() } }
+    override fun observeAbsences(): Flow<List<Absence>> = localFlow { dao.observeAbsences().mapRows { it.toDomain() } }
+    override fun observeCourses(): Flow<List<Course>> = localFlow { dao.observeCourses().mapRows { it.toDomain() } }
 
-    override fun observeGrades(): Flow<List<Grade>> {
-        return dao.observeGrades().map { grades -> grades.map { it.toDomain() } }
-    }
-
-    override fun observeAbsences(): Flow<List<Absence>> {
-        return dao.observeAbsences().map { absences -> absences.map { it.toDomain() } }
-    }
-
-    override fun observeCourses(): Flow<List<Course>> {
-        return dao.observeCourses().map { courses -> courses.map { it.toDomain() } }
-    }
-
-    override fun observeProjects(): Flow<List<Project>> {
-        return combine(dao.observeProjects(), dao.observeProjectSteps(), dao.observeProjectGroups()) { projects, steps, groups ->
+    override fun observeProjects(): Flow<List<Project>> = localFlow {
+        combine(dao.observeProjects(), dao.observeProjectSteps(), dao.observeProjectGroups()) { projects, steps, groups ->
             val stepsByProject = steps.groupBy { it.projectId }
             val groupsByProject = groups.groupBy { it.projectId }
             projects.map { project -> project.toDomain(stepsByProject[project.id].orEmpty(), groupsByProject[project.id].orEmpty()) }
         }
     }
 
-    override fun observePracticals(): Flow<List<Practical>> {
-        return combine(dao.observePracticals(), dao.observeProjectSteps(), dao.observeProjectGroups()) { practicals, steps, groups ->
+    override fun observePracticals(): Flow<List<Practical>> = localFlow {
+        combine(dao.observePracticals(), dao.observeProjectSteps(), dao.observeProjectGroups()) { practicals, steps, groups ->
             val stepsByPractical = steps.groupBy { it.projectId }
             val groupsByPractical = groups.groupBy { it.projectId }
             practicals.map { it.toDomain(stepsByPractical[it.id].orEmpty(), groupsByPractical[it.id].orEmpty()) }
         }
     }
 
-    override fun observeDocuments(): Flow<List<AcademicDocument>> {
-        return dao.observeDocuments().map { documents -> documents.map { it.toDomain() } }
-    }
+    override fun observeDocuments(): Flow<List<AcademicDocument>> = localFlow { dao.observeDocuments().mapRows { it.toDomain() } }
+    override fun observeDirectory(): Flow<List<DirectoryPerson>> = localFlow { dao.observeDirectory().mapRows { it.toDomain() } }
+    override fun observeNews(): Flow<List<NewsItem>> = localFlow { dao.observeNews().mapRows { it.toDomain() } }
+    override fun observeEvents(): Flow<List<StudentEvent>> = localFlow { dao.observeEvents().mapRows { it.toDomain() } }
 
-    override fun observeDirectory(): Flow<List<DirectoryPerson>> {
-        return dao.observeDirectory().map { people -> people.map { it.toDomain() } }
-    }
-
-    override fun observeNews(): Flow<List<NewsItem>> {
-        return dao.observeNews().map { news -> news.map { it.toDomain() } }
-    }
-
-    override fun observeEvents(): Flow<List<StudentEvent>> {
-        return dao.observeEvents().map { events -> events.map { it.toDomain() } }
-    }
+    private fun <Row, Item> Flow<List<Row>>.mapRows(transform: (Row) -> Item): Flow<List<Item>> =
+        map { rows -> rows.map(transform) }
 
     override suspend fun syncAll(force: Boolean, features: Set<SyncFeature>?) {
         syncMutex.withLock {
@@ -200,187 +169,179 @@ class OfflineFirstStudentDataRepository @Inject constructor(
         withContext(Dispatchers.IO) {
             try {
                 purgeExpiredDocumentCache(File(context.cacheDir, DOCUMENT_CACHE))
-
-                val due = features ?: dueFeatures(force)
+                val settings = settingsRepository.settings.first()
+                val due = features ?: dueFeatures(force, settings.refreshIntervals)
                 if (due.isEmpty()) return@withContext
 
-                val needAgenda = SyncFeature.Agenda in due
-                val needGrades = SyncFeature.Grades in due
-                val needAbsences = SyncFeature.Absences in due
-                val needProjects = SyncFeature.Projects in due
-                val needDocuments = SyncFeature.Documents in due
-                val needDirectory = SyncFeature.Directory in due
-                val needNews = SyncFeature.News in due
-                val needEvents = SyncFeature.Events in due
-
-                val academicDue = needProjects || needDocuments
-                val needYears = needGrades || needAbsences || needDirectory || academicDue
-
-                val profileAndYears = if (needYears) {
-                    val cachedProfile = dao.profile()
-                    if (!force && cachedProfile != null && !cachedProfile.academicYear.isNullOrBlank()) {
-                        val activeYears = cachedProfile.academicYear.split(",").map { it.trim() }.filter { it.isNotBlank() }
-                        ProfileAndYears(cachedProfile.toDomain(), activeYears)
-                    } else {
-                        fetchProfileAndYears()
-                    }
-                } else null
-                val updatedProfile = profileAndYears?.profile
-                val years = profileAndYears?.years.orEmpty()
-
-                val nextProjectStepProjects = if (academicDue) {
-                    runCatching { api.nextProjectSteps()?.toNextProjectStepProjects().orEmpty() }.getOrDefault(emptyList())
-                } else {
-                    emptyList()
-                }
-
-                val fetched = coroutineScope {
-                    val agendaDeferred = if (needAgenda) async { fetchAgendaEvents() } else null
-                    val gradesDeferred = if (needGrades) async { fetchGrades(years) } else null
-                    val academicDeferred = if (academicDue) {
-                        async { fetchAcademicData(years, updatedProfile!!.id, nextProjectStepProjects, needDocuments) }
-                    } else {
-                        null
-                    }
-                    val directoryDeferred = if (needDirectory) async { fetchDirectory(years) } else null
-                    val newsDeferred = if (needNews) async { fetchNews() } else null
-                    val eventsDeferred = if (needEvents) async { fetchEvents() } else null
-
-                    val agenda = agendaDeferred?.await()
-                    val grades = gradesDeferred?.await()
-                    val academic = academicDeferred?.await()
-                    val directory = directoryDeferred?.await()
-                    val news = newsDeferred?.await()
-                    val events = eventsDeferred?.await()
-                    val absences = if (needAbsences) {
-                        fetchAbsences(years, absencePeriods(grades, academic?.courses))
-                    } else {
-                        null
-                    }
-
-                    FetchedData(agenda, grades, absences, academic, directory, news, events)
-                }
-
-                val previousIds = SyncedIds(
-                    agenda = if (needAgenda) dao.agendaIds().toSet() else emptySet(),
-                    grades = if (needGrades) dao.gradeIds().toSet() else emptySet(),
-                    absences = if (needAbsences) dao.absenceIds().toSet() else emptySet(),
-                    projects = if (needProjects) dao.projectIds().toSet() else emptySet(),
-                    documents = if (needDocuments) dao.documentIds().toSet() else emptySet()
-                )
-
-                updatedProfile?.let { dao.syncProfile(it.toEntity()) }
-                fetched.agenda?.let { agenda ->
-                    dao.syncAgendaWindow(
-                        agenda.events.map { it.toEntity() },
-                        agenda.window.start,
-                        agenda.window.end
-                    )
-                }
-                fetched.grades?.let { grades -> dao.syncGrades(grades.map { it.toEntity() }) }
-                fetched.absences?.let { absences -> dao.syncAbsences(absences.map { it.toEntity() }) }
-                fetched.academic?.let { academic ->
-                    dao.syncCourses(academic.courses.map { it.toEntity() })
-                    if (needProjects) {
-                        dao.syncProjectsAndPracticals(
-                            projects = academic.projects.map { it.toEntity() },
-                            projectGroups = academic.projects.flatMap { it.toGroupEntities() } +
-                                academic.practicals.flatMap { it.toGroupEntities() },
-                            projectSteps = academic.projects.flatMap { it.toStepEntities() } +
-                                academic.practicals.flatMap { it.toStepEntities() },
-                            practicals = academic.practicals.map { it.toEntity() }
-                        )
-                    }
-                    if (needDocuments) {
-                        dao.syncDocuments(academic.documents.map { it.toEntity() })
-                    }
-                }
-                fetched.directory?.let { people -> dao.syncDirectory(people.map { it.toEntity() }) }
-                fetched.news?.let { news -> dao.syncNews(news.distinctBy { it.id }.map { it.toEntity() }) }
-                fetched.events?.let { events -> dao.syncEvents(events.distinctBy { it.id }.map { it.toEntity() }) }
-
-                notifyAboutChanges(
-                    previousIds = previousIds,
-                    agenda = fetched.agenda?.events.orEmpty(),
-                    grades = fetched.grades.orEmpty(),
-                    absences = fetched.absences.orEmpty(),
-                    projects = if (needProjects) fetched.academic?.projects.orEmpty() else emptyList(),
-                    documents = if (needDocuments) fetched.academic?.documents.orEmpty() else emptyList()
-                )
-
+                val firstSync = settings.lastSyncAt == null
+                syncProgress.start(firstSync)
+                // Finish all authoritative reads before changing the offline snapshot.
+                val fetched = fetchSnapshot(force, due, firstSync)
+                saveSnapshot(due, fetched)
                 due.forEach { settingsRepository.markFeatureFetched(it) }
-            } catch (throwable: Throwable) {
-                throw throwable.toRepositoryException()
+            } catch (failure: Exception) {
+                throw failure.toRepositoryException()
+            } finally {
+                syncProgress.finish()
             }
         }
     }
 
-    private suspend fun dueFeatures(force: Boolean): Set<SyncFeature> {
+    private suspend fun fetchSnapshot(force: Boolean, due: Set<SyncFeature>, firstSync: Boolean): FetchedData = coroutineScope {
+        val agenda = if (SyncFeature.Agenda in due) async {
+            fetchAgendaEvents(firstSync).also { syncProgress.showAgenda(it.events, Instant.now()) }
+        } else null
+        val events = if (SyncFeature.Events in due) async { requests.call { fetchEvents() } } else null
+        val academicDue = SyncFeature.Projects in due || SyncFeature.Documents in due
+        val needYears = academicDue || SyncFeature.Grades in due ||
+            SyncFeature.Absences in due || SyncFeature.Directory in due
+        val profile = if (needYears) profileAndYears(force) else null
+        val years = profile?.years.orEmpty()
+        val grades = if (SyncFeature.Grades in due) async {
+            fetchGrades(years).also(syncProgress::showGrades)
+        } else null
+        // The five news endpoints must not occupy every slot before the profile arrives.
+        val news = if (SyncFeature.News in due) async { fetchNews() } else null
+        val academic = if (academicDue) {
+            async { academics.fetch(years, checkNotNull(profile).profile.id, due) }
+        } else null
+        val directory = if (SyncFeature.Directory in due) async { fetchDirectory(years) } else null
+        val absences = if (SyncFeature.Absences in due) {
+            fetchAbsences(years, absencePeriods(grades?.await(), academic?.await()?.courses))
+        } else null
+        FetchedData(
+            profile?.profile, agenda?.await(), grades?.await(), absences, academic?.await(),
+            directory?.await(), news?.await(), events?.await()
+        )
+    }
+
+    private suspend fun saveSnapshot(due: Set<SyncFeature>, fetched: FetchedData) {
+        val needProjects = SyncFeature.Projects in due
+        val needDocuments = SyncFeature.Documents in due
+        val previousIds = SyncedIds(
+            agenda = fetched.agenda?.previousIds.orEmpty(),
+            grades = if (SyncFeature.Grades in due) dao.gradeIds().toSet() else emptySet(),
+            absences = if (SyncFeature.Absences in due) dao.absenceIds().toSet() else emptySet(),
+            projects = if (needProjects) dao.projectIds().toSet() else emptySet(),
+            documents = if (needDocuments) dao.documentIds().toSet() else emptySet()
+        )
+
+        fetched.profile?.let { dao.syncProfile(it.toEntity()) }
+        fetched.agenda?.let { agenda ->
+            dao.syncAgendaWindow(
+                agenda.events.map { it.toEntity() },
+                agenda.window.start,
+                agenda.window.end
+            )
+        }
+        fetched.grades?.let { grades -> dao.syncGrades(grades.map { it.toEntity() }) }
+        fetched.absences?.let { absences -> dao.syncAbsences(absences.map { it.toEntity() }) }
+        fetched.academic?.let { academic ->
+            dao.syncCourses(academic.courses.map { it.toEntity() })
+            if (needProjects) {
+                dao.syncProjectsAndPracticals(
+                    projects = academic.projects.map { it.toEntity() },
+                    projectGroups = academic.projects.flatMap { it.toGroupEntities() } +
+                        academic.practicals.flatMap { it.toGroupEntities() },
+                    projectSteps = academic.projects.flatMap { it.toStepEntities() } +
+                        academic.practicals.flatMap { it.toStepEntities() },
+                    practicals = academic.practicals.map { it.toEntity() }
+                )
+            }
+            if (needDocuments) {
+                dao.syncDocuments(academic.documents.map { it.toEntity() })
+            }
+        }
+        fetched.directory?.let { people -> dao.syncDirectory(people.map { it.toEntity() }) }
+        fetched.news?.let { news -> dao.syncNews(news.distinctBy { it.id }.map { it.toEntity() }) }
+        fetched.events?.let { events -> dao.syncEvents(events.distinctBy { it.id }.map { it.toEntity() }) }
+
+        notifyAboutChanges(
+            previousIds = previousIds,
+            agenda = fetched.agenda?.events.orEmpty(),
+            grades = fetched.grades.orEmpty(),
+            absences = fetched.absences.orEmpty(),
+            projects = if (needProjects) fetched.academic?.projects.orEmpty() else emptyList(),
+            documents = if (needDocuments) fetched.academic?.documents.orEmpty() else emptyList()
+        )
+    }
+
+    private suspend fun dueFeatures(force: Boolean, intervals: RefreshIntervals): Set<SyncFeature> {
         if (force) return SyncFeature.entries.toSet()
-        val intervals = settingsRepository.settings.first().refreshIntervals
         val now = Instant.now()
-        return SyncFeature.entries.filterTo(mutableSetOf()) { feature ->
-            val last = settingsRepository.lastFetchedAt(feature)
-            last == null || last.isAfter(now) || Duration.between(last, now).toMinutes() >= intervals.minutesFor(feature)
+        return SyncFeature.entries.filterTo(mutableSetOf()) { settingsRepository.isFeatureDue(it, intervals, now) }
+    }
+
+    private suspend fun profileAndYears(force: Boolean): ProfileAndYears {
+        val cached = if (force) null else dao.profile()
+        if (cached != null && !cached.academicYear.isNullOrBlank()) {
+            val years = cached.academicYear.split(",").map { it.trim() }.filter { it.isNotBlank() }
+            return ProfileAndYears(cached.toDomain(), years)
+        }
+        return coroutineScope {
+            val years = async { requests.call { api.years() }?.toYears().orEmpty() }
+            val trimesters = async { optionalRequest { requests.call { api.trimesterYears() }?.toYears() }.orEmpty() }
+            val profile = requests.call { api.profile() }.toProfile()
+            syncProgress.showProfile(profile)
+            val active = (years.await() + trimesters.await() + listOfNotNull(profile.academicYear))
+                .flatMap { year -> YEAR_PATTERN.findAll(year).map { it.value } }
+                .distinct()
+                .sortedDescending()
+                .ifEmpty { listOf(Year.now().value.toString()) }
+            ProfileAndYears(profile.copy(academicYear = active.asReversed().joinToString(", ")), active)
         }
     }
 
-    private suspend fun fetchProfileAndYears(): ProfileAndYears {
-        val profile = api.profile().toProfile()
-        val activeYears = (
-            api.years()?.toYears().orEmpty() +
-                runCatching { api.trimesterYears()?.toYears().orEmpty() }.getOrDefault(emptyList()) +
-                listOfNotNull(profile.academicYear)
-            )
-            .flatMap { yearStr -> Regex("\\d{4}").findAll(yearStr).map { it.value } }
-            .distinct()
-            .sortedDescending()
-            .ifEmpty { listOf(Year.now().value.toString()) }
-        val updatedProfile = profile.copy(academicYear = activeYears.sorted().joinToString(", "))
-        return ProfileAndYears(updatedProfile, activeYears)
-    }
-
-    private suspend fun fetchAgendaEvents(): AgendaData {
-        val isFirstSync = settingsRepository.settings.first().lastSyncAt == null || dao.agendaIds().isEmpty()
-        val window = if (isFirstSync) AgendaWindow.firstSync() else AgendaWindow.subsequentSync()
-        return AgendaData(api.agenda(start = window.start, end = window.end)?.toAgendaEvents().orEmpty(), window)
+    private suspend fun fetchAgendaEvents(firstSync: Boolean): AgendaData {
+        val previousIds = dao.agendaIds().toSet()
+        val window = if (firstSync || previousIds.isEmpty()) AgendaWindow.firstSync() else AgendaWindow.subsequentSync()
+        val events = requests.call { api.agenda(start = window.start, end = window.end) }
+        return AgendaData(events?.toAgendaEvents().orEmpty(), window, previousIds)
     }
 
     private suspend fun fetchGrades(years: List<String>): List<Grade> {
-        return years.flatMap { year ->
+        return requests.map(years) { year ->
             api.grades(year)?.toGrades(year).orEmpty()
-        }.distinctBy { it.id }
+        }.flatten().distinctBy { it.id }
     }
 
     private suspend fun fetchAbsences(years: List<String>, periods: List<String>): List<Absence> {
-        return years.flatMap { year ->
+        return requests.map(years) { year ->
             api.absences(year)?.toAbsences(year, periods).orEmpty()
-        }.distinctBy { it.id }
+        }.flatten().distinctBy { it.id }
     }
 
     private suspend fun fetchDirectory(years: List<String>): List<DirectoryPerson> {
-        return years.flatMap { directoryPeople(it) }.distinctBy { it.id }
+        return years.flatMap { directoryPeople(it) }
+            .groupingBy { it.id }
+            .reduce { _, first, other ->
+                first.copy(
+                    avatarUrl = first.avatarUrl ?: other.avatarUrl,
+                    groupName = first.groupName ?: other.groupName,
+                    email = first.email ?: other.email
+                )
+            }.values.toList()
     }
 
     private suspend fun fetchNews(): List<NewsItem> = coroutineScope {
         listOf(
-            async { runCatching { api.minimumVersion()?.toNews().orEmpty() }.getOrDefault(emptyList()) },
-            async { api.news()?.toNews().orEmpty() },
-            async { runCatching { api.newsBanners()?.toNews().orEmpty() }.getOrDefault(emptyList()) },
-            async { runCatching { api.partners()?.toNews().orEmpty() }.getOrDefault(emptyList()) },
-            async { runCatching { api.speedMeetingAppointments()?.toNews().orEmpty() }.getOrDefault(emptyList()) }
+            async { optionalRequest { requests.call { api.minimumVersion() }?.toNews() }.orEmpty() },
+            async { requests.call { api.news() }?.toNews().orEmpty() },
+            async { optionalRequest { requests.call { api.newsBanners() }?.toNews() }.orEmpty() },
+            async { optionalRequest { requests.call { api.partners() }?.toNews() }.orEmpty() },
+            async { optionalRequest { requests.call { api.speedMeetingAppointments() }?.toNews() }.orEmpty() }
         ).awaitAll().flatten()
     }
 
     private suspend fun fetchEvents(): List<StudentEvent> = api.events()?.toEvents().orEmpty()
-
-
     private suspend fun absencePeriods(grades: List<Grade>?, courses: List<Course>?): List<String> {
-        val resolvedGrades = grades ?: dao.grades().map { it.toDomain() }
-        val resolvedCourses = courses ?: dao.courses().map { it.toDomain() }
-        return (resolvedGrades.mapNotNull { it.period } + resolvedCourses.mapNotNull { it.period })
-            .filter { it.isNotBlank() && it.contains(Regex("\\d{4}")) }
-            .distinct()
+        val periods = linkedSetOf<String>()
+        fun addPeriod(period: String?) {
+            if (period != null && period.contains(YEAR_PATTERN)) periods.add(period)
+        }
+        if (grades == null) dao.grades().forEach { addPeriod(it.period) } else grades.forEach { addPeriod(it.period) }
+        if (courses == null) dao.courses().forEach { addPeriod(it.period) } else courses.forEach { addPeriod(it.period) }
+        return periods.toList()
     }
 
     override suspend fun clearCache() {
@@ -423,9 +384,6 @@ class OfflineFirstStudentDataRepository @Inject constructor(
                     if (!response.isSuccessful) throw HttpException(response)
                     val body = response.body() ?: throw AppException(AppError.EmptyResponse)
                     body.use { content ->
-                    
-                    
-                    
                         val finalUrl = response.raw().request.url
                         val isLoginRedirect = finalUrl.host.contains("cas", ignoreCase = true) ||
                             finalUrl.encodedPath.contains("login", ignoreCase = true) ||
@@ -439,21 +397,8 @@ class OfflineFirstStudentDataRepository @Inject constructor(
                         val file = File(documentDirectory, fileName.sanitizedFileName())
                         val temporary = File.createTempFile("document-", ".tmp", documentDirectory)
                         try {
-                            val contentLength = content.contentLength()
-                            var copied = 0L
-                            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                            onProgress(0f.takeIf { contentLength > 0 })
-                            content.byteStream().use { input ->
-                                temporary.outputStream().use { output ->
-                                    while (true) {
-                                        val read = input.read(buffer)
-                                        if (read < 0) break
-                                        output.write(buffer, 0, read)
-                                        copied += read
-                                        onProgress(if (contentLength > 0) (copied.toFloat() / contentLength).coerceIn(0f, 1f) else null)
-                                    }
-                                }
-                            }
+                            content.copyToFile(temporary, onProgress)
+                            currentCoroutineContext().ensureActive()
                             temporary.moveReplacing(file)
                         } finally {
                             temporary.delete()
@@ -466,6 +411,31 @@ class OfflineFirstStudentDataRepository @Inject constructor(
                 FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target)
             } catch (throwable: Throwable) {
                 throw throwable.toRepositoryException()
+            }
+        }
+    }
+
+    private suspend fun ResponseBody.copyToFile(file: File, onProgress: (Float?) -> Unit) {
+        val length = contentLength()
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        var copied = 0L
+        var lastPercent = 0
+        onProgress(0f.takeIf { length > 0 })
+        byteStream().use { input ->
+            file.outputStream().use { output ->
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    output.write(buffer, 0, read)
+                    copied += read
+                    if (length <= 0) continue
+                    val percent = (100.0 * copied / length).toInt()
+                    if (percent > lastPercent && percent < 100) {
+                        onProgress(percent / 100f)
+                        lastPercent = percent
+                    }
+                }
             }
         }
     }
@@ -655,201 +625,26 @@ class OfflineFirstStudentDataRepository @Inject constructor(
             }
     }
 
-    private suspend fun fetchAcademicData(
-        years: List<String>,
-        currentUserId: String,
-        nextProjectStepProjects: List<Project>,
-        includeDocuments: Boolean
-    ): AcademicData {
-        val allCourses = mutableListOf<Course>()
-        val allDocuments = mutableListOf<AcademicDocument>()
-        val allProjects = mutableListOf<Project>()
-        val allPracticals = mutableListOf<Practical>()
-        val fetchedCourseDocIds = mutableSetOf<String>()
-
-        years.forEach { year ->
-            val courses = api.courses(year)?.toCourses().orEmpty()
-                .withRemoteSyllabus()
-            val projectsJson = api.projects(year)
-
-            val newCourses = courses.filter { it.id !in fetchedCourseDocIds }
-            fetchedCourseDocIds.addAll(newCourses.map { it.id })
-            val courseProjectPayloads = coroutineScope {
-                newCourses.map { course ->
-                    async { fetchSemaphore.withPermit { api.courseProjects(course.id) } }
-                }.awaitAll()
-            }.filterNotNull()
-            val projectPayloads = listOfNotNull(projectsJson) + courseProjectPayloads
-            val projects = projectPayloads.flatMap { it.toProjects(currentUserId, year) }.mergeProjects()
-
-            val practicalsJson = api.practicals(year)
-            val coursePracticalPayloads = coroutineScope {
-                newCourses.map { course ->
-                    async { fetchSemaphore.withPermit { api.coursePracticals(course.id) } }
-                }.awaitAll()
-            }.filterNotNull()
-            val practicalPayloads = listOfNotNull(practicalsJson) + coursePracticalPayloads
-            val practicals = practicalPayloads.flatMap { it.toPracticals(currentUserId, year) }.distinctBy { it.id }
-
-            val myProjectIds = projects.filter { it.groups.isEmpty() || it.groups.any { g -> g.isMine } }.map { it.id }.toSet()
-            val myPracticalIds = practicals.filter { it.groups.isEmpty() || it.groups.any { g -> g.isMine } }.map { it.id }.toSet()
-
-            val documents = if (includeDocuments) {
-                api.annualDocuments(year)?.toDocuments(year).orEmpty().map { document ->
-                    val remoteId = document.id
-                    document.copy(
-                        id = "annual:$year:$remoteId",
-                        downloadUrl = "me/annualDocuments/$remoteId"
-                    )
-                } +
-                    courseDocuments(newCourses) +
-                    projectPayloads.flatMap { it.toProjectDocuments(year) }
-                        .filter { it.ownerId in myProjectIds } +
-                    practicalPayloads.flatMap { it.toPracticalDocuments(year) }
-                        .filter { it.ownerId in myPracticalIds } +
-                    syllabusDocuments(courses)
-            } else {
-                emptyList()
-            }
-
-            allCourses.addAll(courses)
-            allDocuments.addAll(documents)
-            allProjects.addAll(projects)
-            allPracticals.addAll(practicals)
+    private suspend fun directoryPeople(year: String): List<DirectoryPerson> = coroutineScope {
+        val teachers = async { requests.call { api.teachers(year) }?.toDirectoryPeople(DirectoryRole.Teacher, year) }
+        val students = async {
+            optionalRequest { requests.call { api.students(year) }?.toDirectoryPeople(DirectoryRole.Student, year) }
         }
-
-        return AcademicData(
-            courses = allCourses.distinctBy { it.id },
-            projects = allProjects.mergeProjects().withNextProjectSteps(nextProjectStepProjects),
-            practicals = allPracticals.distinctBy { it.id },
-            documents = allDocuments.distinctBy { it.id }
-        )
-    }
-
-    internal fun List<Project>.withNextProjectSteps(nextProjectStepProjects: List<Project>): List<Project> {
-        if (nextProjectStepProjects.isEmpty()) return this
-        val upcomingByProjectId = nextProjectStepProjects.associateBy { it.id }
-        val mergedProjects = map { project ->
-            val upcoming = upcomingByProjectId[project.id] ?: return@map project
-            project.copy(
-                name = project.name.ifBlank { upcoming.name },
-                courseName = project.courseName ?: upcoming.courseName,
-                groupName = project.groupName ?: upcoming.groupName,
-                status = project.status ?: upcoming.status,
-                deadline = listOfNotNull(project.deadline, upcoming.deadline).minOrNull(),
-                steps = (project.steps + upcoming.steps).distinctBy { it.id },
-                year = project.year ?: upcoming.year,
-                courseId = project.courseId ?: upcoming.courseId,
-                groups = (project.groups + upcoming.groups).distinctBy { it.id }
-            )
-        }
-        val existingProjectIds = map { it.id }.toSet()
-        return mergedProjects + nextProjectStepProjects.filter { it.id !in existingProjectIds }
-    }
-
-    private suspend fun courseDocuments(courses: List<Course>): List<AcademicDocument> {
-        return courses.filter { it.fileCount > 0 }
-            .flatMap { course ->
-                api.courseFiles(course.id)
-                    ?.toDocuments()
-                    .orEmpty()
-                    .map { document ->
-                            
-                            
-                            
-                            
-                        val remoteId = document.id
-                        document.copy(
-                            id = "course:${course.id}:$remoteId",
-                            downloadUrl = "me/${course.id}/files/$remoteId"
-                        )
-                    }
-            }
-    }
-
-    internal fun syllabusDocuments(courses: List<Course>): List<AcademicDocument> {
-        return courses.mapNotNull { course ->
-            val syllabus = course.syllabus?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            AcademicDocument(
-                id = "syllabus-${course.id}",
-                title = "${course.name} syllabus",
-                category = "Syllabus",
-                year = course.year,
-                mimeType = "application/pdf",
-                fileName = "${course.name}_syllabus.pdf",
-                downloadUrl = null,
-                updatedAt = null,
-                ownerId = course.id,
-                inlineContent = syllabus
-            )
-        }
-    }
-
-    private suspend fun directoryPeople(year: String): List<DirectoryPerson> {
-        val teachers = api.teachers(year)?.toDirectoryPeople(DirectoryRole.Teacher, year).orEmpty()
-        val classInfos = api.classes(year)?.toClassInfos().orEmpty()
-        val classStudents = classInfos.flatMap { classInfo ->
-            val people = runCatching { api.classStudents(classInfo.id)?.toDirectoryPeople(DirectoryRole.Student, year).orEmpty() }
-                .recoverCatching { api.classStudents(classInfo.id, year)?.toDirectoryPeople(DirectoryRole.Student, year).orEmpty() }
-                .getOrDefault(emptyList())
+        val classes = requests.call { api.classes(year) }?.toClassInfos().orEmpty()
+        val byClass = requests.map(classes) { info ->
+            val people = optionalRequest { api.classStudents(info.id)?.toDirectoryPeople(DirectoryRole.Student, year).orEmpty() }
+                ?: optionalRequest { api.classStudents(info.id, year)?.toDirectoryPeople(DirectoryRole.Student, year) }.orEmpty()
             people.map { person ->
-                if (person.groupName.isNullOrBlank() && !classInfo.name.isNullOrBlank()) {
-                    person.copy(groupName = classInfo.name)
+                if (person.groupName.isNullOrBlank() && !info.name.isNullOrBlank()) {
+                    person.copy(groupName = info.name)
                 } else person
             }
         }
-        val students = runCatching { api.students(year)?.toDirectoryPeople(DirectoryRole.Student, year).orEmpty() }
-            .getOrDefault(emptyList())
-        return (teachers + classStudents + students).distinctBy { it.id }
-    }
-
-    internal fun List<Project>.mergeProjects(): List<Project> {
-        return groupBy { it.id }.values.map { projects ->
-            projects.reduce { current, next ->
-                current.copy(
-                    name = current.name.ifBlank { next.name },
-                    courseName = current.courseName ?: next.courseName,
-                    groupName = current.groupName ?: next.groupName,
-                    status = current.status ?: next.status,
-                    deadline = listOfNotNull(current.deadline, next.deadline).minOrNull(),
-                    steps = (current.steps + next.steps).distinctBy { it.id },
-                    fileCount = max(current.fileCount, next.fileCount),
-                    year = current.year ?: next.year,
-                    courseId = current.courseId ?: next.courseId,
-                    groups = mergeGroups(current.groups, next.groups),
-                    groupMode = current.groupMode ?: next.groupMode,
-                    maxStudents = current.maxStudents ?: next.maxStudents
-                )
-            }
+        buildList {
+            addAll(teachers.await().orEmpty())
+            byClass.forEach { addAll(it) }
+            addAll(students.await().orEmpty())
         }
-    }
-
-    
-    internal fun mergeGroups(a: List<ProjectGroup>, b: List<ProjectGroup>): List<ProjectGroup> {
-        return (a + b).groupBy { it.id }.values.map { duplicates ->
-            duplicates.reduce { current, next ->
-                current.copy(
-                    name = current.name.ifBlank { next.name },
-                    students = if (current.students.size >= next.students.size) current.students else next.students,
-                    isMine = current.isMine || next.isMine
-                )
-            }
-        }
-    }
-
-    private suspend fun List<Course>.withRemoteSyllabus(): List<Course> = coroutineScope {
-        map { course ->
-            async {
-                if (!course.syllabus.isNullOrBlank()) {
-                    course
-                } else {
-                    fetchSemaphore.withPermit {
-                        val syllabus = runCatching { api.syllabus(course.id)?.toCourseSyllabus() }.getOrNull()
-                        if (syllabus.isNullOrBlank()) course else course.copy(syllabus = syllabus)
-                    }
-                }
-            }
-        }.awaitAll()
     }
 
     private suspend fun notifyAboutChanges(
@@ -887,7 +682,7 @@ class OfflineFirstStudentDataRepository @Inject constructor(
 
     private companion object {
         const val DOCUMENT_CACHE = "documents"
-        const val MAX_CONCURRENT_FETCHES = 5
+        val YEAR_PATTERN = Regex("\\d{4}")
     }
 }
 
@@ -904,19 +699,14 @@ private data class ProfileAndYears(
     val years: List<String>
 )
 
-private data class AcademicData(
-    val courses: List<Course>,
-    val projects: List<Project>,
-    val practicals: List<Practical>,
-    val documents: List<AcademicDocument>
-)
-
 private data class AgendaData(
     val events: List<AgendaEvent>,
-    val window: AgendaWindow
+    val window: AgendaWindow,
+    val previousIds: Set<String>
 )
 
 private data class FetchedData(
+    val profile: StudentProfile?,
     val agenda: AgendaData?,
     val grades: List<Grade>?,
     val absences: List<Absence>?,
@@ -993,11 +783,3 @@ private const val YEAR_FALLBACK_DEPTH = 10
 internal fun String.sanitizedFileName(): String {
     return replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "document" }
 }
-
-private data class DashboardLocalData(
-    val profile: com.elg.studly.adapters.secondary.storage.StudentProfileEntity?,
-    val agenda: List<AgendaEvent>,
-    val grades: List<Grade>,
-    val absences: List<Absence>,
-    val projects: List<Project>
-)

@@ -80,7 +80,8 @@ data class ProjectEntity(
     val courseId: String?,
     val startsAtEpochMillis: Long? = null,
     val groupMode: String? = null,
-    val maxStudents: Int? = null
+    val maxStudents: Int? = null,
+    val minStudents: Int? = null
 )
 
 @Entity(tableName = "project_groups", primaryKeys = ["projectId", "id"])

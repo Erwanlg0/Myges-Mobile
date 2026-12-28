@@ -7,6 +7,18 @@ import org.junit.Test
 
 class GradeSummaryTest {
     @Test
+    fun summaryKeepsZerosAndExcludesInvalidScalesAndUncountedGrades() {
+        val grades = listOf(
+            grade("zero", value = 0.0, scale = 10.0, coefficient = 0.0),
+            grade("full", value = 5.0, scale = 5.0, coefficient = 3.0),
+            grade("invalid", value = 12.0, scale = 0.0, coefficient = 1.0),
+            grade("ignored", value = 19.0, scale = 20.0, coefficient = NOT_COUNTED_COEFFICIENT)
+        )
+        assertEquals(GradeSummary(15.0, 3.0, 2, 1, true), grades.toGradeSummary())
+        assertEquals(GradeSummary(null, null, 0, 0, false), grades.takeLast(1).toGradeSummary())
+    }
+
+    @Test
     fun gradeSummaryComputesWeightedAverageOnTwentyAndGpa() {
         val summary = listOf(
             grade("one", value = 16.0, scale = 20.0, coefficient = 2.0),

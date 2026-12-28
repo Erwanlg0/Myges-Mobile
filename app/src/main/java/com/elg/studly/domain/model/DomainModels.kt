@@ -98,7 +98,8 @@ data class Project(
     val groups: List<ProjectGroup> = emptyList(),
     val startsAt: Instant? = null,
     val groupMode: String? = null,
-    val maxStudents: Int? = null
+    val maxStudents: Int? = null,
+    val minStudents: Int? = null
 )
 
 data class Practical(
@@ -201,6 +202,32 @@ data class NotificationPreferences(
     val documents: Boolean
 )
 
+enum class AppPalette { Classic, Ocean, Forest, Sunset, Lavender }
+
+data class DisplayOptions(
+    val palette: AppPalette = AppPalette.Classic,
+    val hideDashboardGrades: Boolean = false,
+    val largeProjectText: Boolean = false,
+    val hapticsEnabled: Boolean = true,
+    val agendaMode: AgendaMode = AgendaMode.Grid,
+    val projectMemberPhotos: Boolean = false,
+    val hideGpa: Boolean = false,
+    val hideGradeBreakdown: Boolean = false,
+    val hideEventDescriptions: Boolean = false,
+    val showWeekNumber: Boolean = false,
+    val shortCourseNames: Boolean = true,
+    val showGridRooms: Boolean = true,
+    val compactAssignments: Boolean = false,
+    val separateEmptyGroups: Boolean = false,
+    val showGroupSize: Boolean = false,
+    val sortGroupMembers: Boolean = false,
+    val openTeamFirst: Boolean = false,
+    val compactAgenda: Boolean = false,
+    val compactGrades: Boolean = false,
+)
+
+enum class AgendaMode { Grid, Day, Week7, Month, List }
+
 enum class ThemeMode {
     System,
     Light,
@@ -227,7 +254,8 @@ data class UserSettings(
     val deadlineReminderLeadMinutes: Int = NO_REMINDER_MINUTES,
     val lastSyncAt: Instant?,
     val showGradeLetters: Boolean = false,
-    val estimateGrades: Boolean = false
+    val estimateGrades: Boolean = false,
+    val display: DisplayOptions = DisplayOptions()
 )
 
 

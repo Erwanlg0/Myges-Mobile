@@ -1,5 +1,6 @@
 package com.elg.studly.application.usecase
 
+import com.elg.studly.domain.model.DisplayOptions
 import android.net.Uri
 import com.elg.studly.application.ports.CalendarSyncPort
 import com.elg.studly.application.ports.NotificationScheduler
@@ -61,6 +62,7 @@ class RefreshStudentDataUseCaseTest {
 
         assertEquals(listOf("sync", "calendar:1", "markSynced"), events)
         assertEquals(agenda, calendarSyncPort.syncedEvents)
+        assertEquals(1, repository.agendaReads)
     }
 
     @Test
@@ -217,7 +219,11 @@ private class RecordingStudentDataRepository(
     val practicals = MutableStateFlow(emptyList<Practical>())
 
     override fun observeDashboard(): Flow<DashboardSummary> = flowOf(DashboardSummary(null, null, emptyList(), emptyList(), emptyList(), null))
-    override fun observeAgenda(): Flow<List<AgendaEvent>> = agenda
+    var agendaReads = 0
+    override fun observeAgenda(): Flow<List<AgendaEvent>> {
+        agendaReads++
+        return agenda
+    }
     override fun observeGrades(): Flow<List<Grade>> = flowOf(emptyList())
     override fun observeAbsences(): Flow<List<Absence>> = flowOf(emptyList())
     override fun observeCourses(): Flow<List<Course>> = flowOf(emptyList())
@@ -265,6 +271,7 @@ private class RecordingSettingsRepository(
     override suspend fun setAgendaNotificationsEnabled(enabled: Boolean) = Unit
     override suspend fun setProjectNotificationsEnabled(enabled: Boolean) = Unit
     override suspend fun setDocumentNotificationsEnabled(enabled: Boolean) = Unit
+    override suspend fun updateDisplay(transform: (DisplayOptions) -> DisplayOptions) = Unit
     override suspend fun setThemeMode(themeMode: com.elg.studly.domain.model.ThemeMode) = Unit
     override suspend fun setDynamicColorEnabled(enabled: Boolean) = Unit
     override suspend fun setAgendaColorMode(mode: com.elg.studly.domain.model.AgendaColorMode) = Unit

@@ -22,7 +22,8 @@
     <string name="state_offline_empty_body">No local data is available yet. Reconnect to the network to sync Studly.</string>
     <string name="state_refreshing">Syncing</string>
     <string name="state_loading">Loading…</string>
-    <string name="state_loading_first_sync">First sync: fetching all your data can take up to 10 minutes. You can close the app, the download continues in the background.</string>
+    <string name="state_loading_first_sync">The first sync can take up to 10 minutes. Your data appears as it arrives. Loading continues in the background.</string>
+    <string name="state_loading_update">Updating your data. You can still view your last saved information.</string>
 
     <string name="error_empty_response">The received response is empty.</string>
     <string name="error_network">Unable to connect. Check your network.</string>
@@ -39,10 +40,7 @@
 
     <string name="auth_title">Studly sign in</string>
     <string name="auth_subtitle">Sign in with Kordis to retrieve a secure access token.</string>
-    <string name="auth_username">Username</string>
-    <string name="auth_password">Password</string>
     <string name="auth_enable_biometric">Enable biometric unlock</string>
-    <string name="auth_login">Sign in</string>
     <string name="auth_login_kordis">Sign in with Kordis</string>
     <string name="auth_biometric_unlock">Unlock with biometrics</string>
     <string name="auth_biometric_title">Studly unlock</string>
@@ -89,14 +87,17 @@
     <string name="grades_empty_title">No grades</string>
     <string name="grades_empty_body">Synced grades will appear here as soon as Studly returns them.</string>
     <string name="grades_average">Average</string>
-    <string name="grades_component">Component</string>
     <string name="grades_coefficient">Coefficient</string>
     <string name="grades_not_counted">N.C</string>
     <string name="grades_count">Included grades</string>
     <string name="grades_detail_title">Course details</string>
+    <string name="grades_validation">Course requirements</string>
+    <string name="grades_cc_number">CC %1$d</string>
+    <string name="grades_simulation_detail">Changes only affect the simulation.</string>
+    <string name="grades_no_breakdown">No assessment breakdown available for this course.</string>
+    <string name="grades_scale">/ %1$s</string>
     <string name="grades_gpa">Estimated GPA</string>
     <string name="grades_no_grade">No grades</string>
-    <string name="grades_breakdown_title">Component Breakdown</string>
     <string name="grades_block">Block</string>
     <string name="grades_block_average">Block averages</string>
     <string name="grades_group_semester">By semester</string>
@@ -104,25 +105,16 @@
     <string name="grades_block_prefix">Block %1$s</string>
     <string name="grades_block_unassigned">No block</string>
     <string name="grades_cc_average">CC Average</string>
-    <string name="grades_general_average">General Average (G)</string>
     <string name="grades_cc_title">Continuous Control (CC)</string>
     <string name="grades_exam_title">Exam</string>
-    <string name="grades_simulation_label">Label</string>
-    <string name="grades_simulation_add">Add</string>
     <string name="grades_add_cc">Add CC</string>
-    <string name="grades_simulation_average">Simulated average</string>
-    <string name="grades_simulation_coefficient">Simulated coefficient</string>
-    <string name="grades_simulation_mode">Simulation mode</string>
-    <string name="grades_real_mode">Real mode</string>
     <string name="grades_simulation_reset">Reset</string>
     <string name="grades_simulation_title">Simulation</string>
-    <string name="grades_simulation_value">Simulated grade</string>
     <string name="grades_summary_incomplete">Estimate calculated from available data. It may differ from the school’s official rules.</string>
     <string name="grades_summary_title">Overall average</string>
     <string name="grades_value_format">%1$s/%2$s</string>
     <string name="grades_weighted_average">Weighted average</string>
     <string name="grades_academic_rules_title">Academic rules</string>
-    <string name="grades_academic_rules_toggle">Check validation requirements</string>
     <string name="grades_academic_status_validated">Year validated (subject to company/project)</string>
     <string name="grades_academic_status_rattrapage">Conditions not met - Retake possible</string>
     <string name="grades_academic_status_redoublement">Conditions not met - Repeating year risk</string>
@@ -137,7 +129,6 @@
     <string name="action_delete">Delete</string>
     <string name="projects_detail_title">Project Details</string>
     <string name="projects_steps_title">Steps</string>
-    <string name="projects_progress_label">Progress</string>
     <string name="agenda_mode_week_7">Week (7d)</string>
     <string name="agenda_mode_grid">Grid</string>
     <string name="agenda_mode_month">Month</string>
@@ -147,20 +138,10 @@
     <string name="absences_title">Absences</string>
     <string name="absences_empty_title">No absences</string>
     <string name="absences_empty_body">No absence is available in the local cache.</string>
-    <string name="absences_end">End</string>
     <string name="absences_justified">Justified</string>
     <string name="absences_reason">Reason</string>
     <string name="absences_status">Status</string>
     <string name="absences_unjustified">Unjustified</string>
-
-    <plurals name="absences_count">
-        <item quantity="one">%d absence</item>
-        <item quantity="other">%d absences</item>
-    </plurals>
-    <plurals name="absences_unjustified_count">
-        <item quantity="one">%d unjustified</item>
-        <item quantity="other">%d unjustified</item>
-    </plurals>
 
     <string name="courses_title">Courses</string>
     <string name="courses_empty_title">No courses</string>
@@ -171,20 +152,30 @@
     <string name="projects_title">Projects</string>
     <string name="projects_empty_title">No projects</string>
     <string name="projects_empty_body">No project is available in the local cache.</string>
-    <string name="projects_course">Course</string>
     <string name="projects_deadline">Deadline</string>
     <string name="projects_files">Files</string>
-    <string name="projects_group">Group</string>
+    <string name="project_group_participants">Participants per group</string>
+    <string name="project_group_range">%1$d to %2$d</string>
+    <string name="project_group_min">Min. %1$d</string>
+    <string name="project_group_max">Max. %1$d</string>
     <string name="projects_group_mode">Group creation</string>
     <string name="projects_group_empty">No student listed</string>
     <string name="projects_groups_title">Groups</string>
     <string name="projects_files_title">Project files</string>
     <string name="projects_my_group">%1$s (my group)</string>
     <string name="projects_no_steps">No detailed step available</string>
-    <string name="projects_progress">Progress</string>
     <string name="projects_status">Status</string>
     <string name="projects_steps_completed">%1$d/%2$d steps completed</string>
     <string name="projects_view_all_groups">View all groups</string>
+    <string name="project_member_photos">Member photos</string>
+    <string name="agenda_week_number">Week %1$d</string>
+    <string name="settings_hide_gpa">Hide estimated GPA</string>
+    <string name="settings_hide_grade_breakdown">Hide coursework and exam averages</string>
+    <string name="settings_hide_event_descriptions">Hide descriptions in the events list</string>
+    <string name="settings_show_week_number">Show week number</string>
+    <string name="settings_short_course_names">Shorten course names in the grid</string>
+    <string name="settings_show_grid_rooms">Show rooms in the grid</string>
+    <string name="settings_compact_assignments">Hide steps in project and practical lists</string>
     <string name="deposit_document">Upload a document</string>
     <string name="group_join">Join this group</string>
     <string name="group_full">Group full</string>
@@ -201,7 +192,6 @@
     <string name="practicals_title">Practicals</string>
     <string name="practicals_empty_title">No practicals</string>
     <string name="practicals_empty_body">Synced practical work will appear here.</string>
-    <string name="practicals_course">Course</string>
     <string name="practicals_end">End</string>
     <string name="practicals_start">Start</string>
 
@@ -209,7 +199,6 @@
     <string name="documents_empty_title">No documents</string>
     <string name="documents_empty_body">Annual documents and downloaded files will appear here.</string>
     <string name="documents_category">Category</string>
-    <string name="documents_uncategorized">Other files</string>
     <string name="documents_downloading">Downloading</string>
     <string name="documents_open">Download and open</string>
     <string name="documents_saved_to_downloads">File saved to Downloads</string>
@@ -219,6 +208,16 @@
     <string name="documents_folder">Course materials</string>
 
     <string name="directory_title">Directory</string>
+    <string name="directory_search">Name, class or email</string>
+    <string name="directory_clear">Clear search</string>
+    <string name="directory_count">Contacts · %1$d</string>
+    <string name="directory_reset">Reset</string>
+    <string name="settings_agenda_grid">Weekly grid</string>
+    <string name="settings_grade_visibility">Visibility</string>
+    <string name="settings_project_team">Group members</string>
+    <string name="settings_photo_hint">Photos come from the directory. An initial appears if a photo is missing or the name is ambiguous.</string>
+    <string name="grades_estimate_range">Estimate · %1$s</string>
+    <string name="grades_simulated_summary">Simulation on</string>
     <string name="directory_empty_title">No contacts</string>
     <string name="directory_empty_body">Synced students and faculty will appear here.</string>
     <string name="directory_all_roles">All</string>
@@ -267,7 +266,6 @@
 
     <string name="settings_title">Settings</string>
     <string name="settings_calendar_sync">Calendar sync</string>
-    <string name="settings_calendar_select_title">Select a calendar account</string>
     <string name="settings_calendar_account">Google account</string>
     <string name="settings_calendar_account_choose">Change account / calendar</string>
     <string name="settings_calendar_account_none">No calendar selected</string>
@@ -278,7 +276,32 @@
     <string name="settings_theme_system">System</string>
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>
-    <string name="settings_dynamic_color">Dynamic color (Material You)</string>
+    <string name="settings_dynamic_color">System colours</string>
+    <string name="project_instructions">Instructions</string>
+    <string name="settings_updates_tab">Notifications</string>
+    <string name="settings_reminders_tab">Reminders</string>
+    <string name="project_info_tab">Details</string>
+    <string name="project_team_label">Group</string>
+    <string name="project_team_tab">Team</string>
+    <string name="project_files_tab">Files</string>
+    <string name="project_submissions_tab">Submissions</string>
+    <string name="project_shared_files">Project documents</string>
+    <string name="project_group_files">Team documents</string>
+    <string name="agenda_today">Today</string>
+    <string name="agenda_actions">Calendar actions</string>
+    <string name="study_semester">Semester</string>
+    <string name="absence_pending">Unexcused</string>
+    <string name="absence_excused">Excused</string>
+    <string name="absence_all">Total</string>
+    <string name="absence_no_result">No absences match this filter.</string>
+    <string name="grades_courses">Subjects</string>
+    <string name="grades_year">Year review</string>
+    <string name="grades_reset_question">Clear simulations?</string>
+    <string name="grades_reset_detail">This clears simulated grades, added assessments, blocks and mandatory subjects.</string>
+    <string name="grades_simulation_hint">Open a subject to edit its simulated grades.</string>
+    <string name="settings_personal">Personalisation</string>
+    <string name="settings_services">Services</string>
+    <string name="settings_account">Account and help</string>
     <string name="settings_agenda_color_mode">Agenda event color</string>
     <string name="settings_agenda_color_course">By course</string>
     <string name="settings_agenda_color_location">By location</string>
@@ -291,13 +314,14 @@
     <string name="settings_last_sync">Last sync</string>
     <string name="settings_logout">Sign out</string>
     <string name="settings_about">About</string>
+    <string name="settings_feedback">Feedback and suggestions</string>
+    <string name="settings_link_error">Could not open this link.</string>
     <string name="settings_rate_play_store">Rate on Google Play</string>
     <string name="about_version">Version %1$s</string>
     <string name="about_unofficial_disclaimer">Unofficial app, not affiliated with MyGES, Réseau GES or Kordis. Independent open-source project.</string>
     <string name="about_privacy_policy">Privacy policy</string>
     <string name="about_licenses">Open-source licenses</string>
     <string name="about_source_code">Source code</string>
-    <string name="about_contact">Contact the developer</string>
     <string name="about_report_bug">Report a bug</string>
     <string name="about_suggest_improvement">Suggest an improvement</string>
     <string name="settings_notifications">Notification preferences</string>
@@ -319,7 +343,6 @@
     <string name="settings_session">Session and cache</string>
 
     <string name="calendar_event_marker_prefix" translatable="false">Studly:</string>
-    <string name="calendar_event_description">Studly:%1$s</string>
     <string name="common_all">All</string>
     <string name="courses_filter_year_format">Year: %1$s</string>
     <string name="courses_filter_period_format">Semester: %1$s</string>
@@ -390,4 +413,40 @@
     <string name="widget_agenda_description">Shows today\'s classes</string>
     <string name="widget_no_courses_today">No classes today</string>
     <string name="widget_summary_line">%1$s · %2$s</string>
+    <string name="settings_categories">All categories</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_appearance_hint">Theme, language and vibrations</string>
+    <string name="settings_haptics">Touch feedback vibrations</string>
+    <string name="settings_agenda_default">Default schedule view</string>
+    <string name="settings_appearance_summary">%1$s · %2$s</string>
+    <string name="settings_studies">Student life</string>
+    <string name="settings_studies_hint">Schedule, grades, projects and member photos</string>
+    <string name="settings_alerts">Notifications and reminders</string>
+    <string name="settings_alerts_hint">Alerts, classes and deadlines</string>
+    <string name="settings_data">Sync</string>
+    <string name="settings_data_hint">Calendar and data updates</string>
+    <string name="settings_session_hint">Access, storage and sign out</string>
+    <string name="settings_about_hint">Version, help and privacy</string>
+    <string name="settings_palette">Colour palette</string>
+    <string name="palette_classic">Classic</string>
+    <string name="palette_ocean">Ocean</string>
+    <string name="palette_forest">Forest</string>
+    <string name="palette_sunset">Sunset</string>
+    <string name="palette_lavender">Lavender</string>
+    <string name="settings_hide_grades">Hide grades on the home screen</string>
+    <string name="settings_large_project_text">Enlarge project instructions</string>
+    <string name="dashboard_open_grades">View my grades</string>
+    <string name="settings_project_reading">Projects and practicals</string>
+    <string name="settings_calendar">Calendar</string>
+    <string name="settings_refresh">Refresh</string>
+    <string name="settings_separate_empty_groups">Separate empty groups</string>
+    <string name="settings_show_group_size">Show group size and capacity</string>
+    <string name="settings_sort_group_members">Sort members alphabetically</string>
+    <string name="settings_open_team_first">Open the group tab first</string>
+    <string name="settings_compact_agenda">Hide teacher and class format on course cards</string>
+    <string name="settings_compact_grades">Hide date and term on grade cards</string>
+    <string name="groups_with_members">Groups with members (%1$d)</string>
+    <string name="groups_empty">Empty groups (%1$d)</string>
+    <string name="group_size">Members · %1$d</string>
+    <string name="group_capacity">Members · %1$d of %2$d</string>
 </resources>

@@ -9,11 +9,11 @@ import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -38,6 +38,20 @@ class AppViewModelTest {
     }
 
     @Test
+    fun unlockedSessionIsAvailableBeforeTheFirstCollection() = runTest(dispatcher) {
+        val unlocked = mockk<Session>()
+        val sessions = MutableStateFlow<Session?>(unlocked)
+        val repository = mockk<SessionRepository> { every { session } returns sessions }
+        val preferences = mockk<SettingsRepository> { every { settings } returns MutableStateFlow(mockk<UserSettings>()) }
+
+        val viewModel = AppViewModel(repository, preferences)
+
+        assertEquals(unlocked, viewModel.session.value)
+        sessions.value = null
+        assertEquals(null, viewModel.session.value)
+    }
+
+    @Test
     fun sessionFlowIsExposed() = runTest(dispatcher) {
         val sessionFlow = MutableStateFlow<Session?>(null)
         val sessionRepository = mockk<SessionRepository> {
@@ -56,6 +70,20 @@ class AppViewModelTest {
         advanceUntilIdle()
         
         assertEquals(expectedSession, viewModel.session.value)
+    }
+
+    @Test
+    fun themeAndNavigationShareOneSettingsSubscription() = runTest(dispatcher) {
+        val source = MutableStateFlow(mockk<UserSettings>())
+        val session = mockk<SessionRepository> { every { session } returns MutableStateFlow(null) }
+        val preferences = mockk<SettingsRepository> { every { settings } returns source }
+        val viewModel = AppViewModel(session, preferences)
+
+        repeat(2) { backgroundScope.launch { viewModel.settings.collect {} } }
+        runCurrent()
+
+        assertEquals(1, source.subscriptionCount.value)
+        assertEquals(source.value, viewModel.settings.value)
     }
 
     @Test

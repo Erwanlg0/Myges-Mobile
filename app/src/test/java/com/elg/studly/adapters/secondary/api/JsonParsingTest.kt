@@ -1,13 +1,59 @@
 package com.elg.studly.adapters.secondary.api
 
+import com.elg.studly.adapters.primary.ui.toAssignment
+import com.elg.studly.adapters.secondary.storage.toDomain
+import com.elg.studly.adapters.secondary.storage.toEntity
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
+import java.time.LocalDate
 
 class JsonParsingTest {
     private val json = Json { ignoreUnknownKeys = true }
+
+    @Test
+    fun gradeDatesUseUtcForEpochsAndPreserveCalendarDatesAndFallbacks() {
+        val grades = json.parseToJsonElement(
+            """
+            [
+              {"id":"course","course":"Algo","date":1781222400000,
+               "grades":[12,{"value":15,"date":"2026-06-11T23:30:00-03:00"}],
+               "exam":14,"date_exam":"13/06/2026"},
+              {"id":"seconds","grade":11,"date":"  1781222400  "},
+              {"id":"fallback","grade":12,"date":"invalid","publishedAt":"14/06/2026"},
+              {"id":"missing","grade":15}
+            ]
+            """.trimIndent()
+        ).toGrades()
+
+        val june12 = LocalDate.of(2026, 6, 12)
+        assertEquals(
+            listOf(june12, june12, june12.minusDays(1), june12.plusDays(1), june12, june12.plusDays(2), null),
+            grades.map { it.date }
+        )
+    }
+
+    @Test
+    fun gradeComponentsKeepTheirOwnScaleAndLetterWhenSharingCourseFields() {
+        val grades = json.parseToJsonElement(
+            """
+            [
+              {"course":"TOEIC","scale":30,"grades":[{"value":12,"letter":"B"},800],"exam":10,"letter":"A"},
+              {"id":"algo","course":"Algo","grades":["C"],"exam":11}
+            ]
+            """.trimIndent()
+        ).toGrades()
+
+        val courseId = grades.first().id
+        assertEquals(
+            listOf(courseId, "$courseId-cc-0", "$courseId-cc-1", "$courseId-exam"),
+            grades.take(4).map { it.id }
+        )
+        assertEquals(listOf(990.0, 30.0, 990.0, 30.0), grades.take(4).map { it.scale })
+        assertEquals(listOf("A", "B", "A", "A", "C", "C", null), grades.map { it.gradeLetter })
+    }
 
     @Test
     fun profileParsesKordisResultPayload() {
@@ -536,6 +582,26 @@ class JsonParsingTest {
         assertEquals("fiche listes chainées", documents.first().title)
         assertEquals("application/pdf", documents.first().mimeType)
         assertEquals("https://api.kordis.fr/foo.pdf", documents.first().downloadUrl)
+    }
+
+    @Test
+    fun projectGroupLimitsSurviveCacheAndReachDetails() {
+        val projects = json.parseToJsonElement(
+            """
+            [
+              {"project_id":1,"project_min_student_group":"1","project_max_student_group":4},
+              {"project_id":2,"max_student_group":3},
+              {"project_id":3,"minStudents":2},
+              {"project_id":4,"project_min_student_group":0}
+            ]
+            """.trimIndent()
+        ).toProjects()
+
+        val limits = projects.map { project ->
+            val details = project.toEntity().toDomain(emptyList()).toAssignment()
+            details.minStudents to details.maxStudents
+        }
+        assertEquals(listOf(1 to 4, null to 3, 2 to null, null to null), limits)
     }
 
     @Test

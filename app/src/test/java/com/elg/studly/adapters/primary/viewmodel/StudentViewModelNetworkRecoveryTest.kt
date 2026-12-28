@@ -1,5 +1,6 @@
 package com.elg.studly.adapters.primary.viewmodel
 
+import com.elg.studly.domain.model.DisplayOptions
 import app.cash.turbine.test
 import android.net.Uri
 import com.elg.studly.application.ports.CalendarSyncPort
@@ -10,6 +11,7 @@ import com.elg.studly.application.ports.StudentDataRepository
 import com.elg.studly.application.ports.SessionRepository
 import com.elg.studly.application.usecase.LogoutUseCase
 import com.elg.studly.application.usecase.RefreshStudentDataUseCase
+import com.elg.studly.application.usecase.StudentSyncProgress
 import com.elg.studly.domain.model.Absence
 import com.elg.studly.domain.model.AcademicDocument
 import com.elg.studly.domain.model.AgendaEvent
@@ -60,6 +62,31 @@ class StudentViewModelNetworkRecoveryTest {
     @After
     fun tearDown() {
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun freshCacheSkipsAutomaticWorkUntilAFeatureIsDueAndAllowsManualRefresh() = runTest(dispatcher) {
+        val repository = FakeStudentDataRepository()
+        val settings = FakeSettingsRepository()
+        val now = Instant.now()
+        settings.settings.value = settings.settings.value.copy(lastSyncAt = now)
+        SyncFeature.entries.forEach { settings.fetched[it] = now }
+
+        val viewModel = studentViewModel(repository, settings, FakeNetworkMonitor(true))
+        viewModel.onForeground()
+        advanceUntilIdle()
+        viewModel.onForeground()
+        advanceUntilIdle()
+        assertEquals(0, repository.syncCount)
+
+        viewModel.refresh(SyncFeature.Grades)
+        advanceUntilIdle()
+        assertEquals(1, repository.syncCount)
+
+        settings.fetched[SyncFeature.Agenda] = Instant.EPOCH
+        viewModel.onForeground()
+        advanceUntilIdle()
+        assertEquals(2, repository.syncCount)
     }
 
     @Test
@@ -199,7 +226,8 @@ class StudentViewModelNetworkRecoveryTest {
             calendarSyncPort,
             RefreshStudentDataUseCase(repository, settingsRepository, calendarSyncPort, notificationScheduler),
             LogoutUseCase(sessionRepository, notificationScheduler, repository, settingsRepository),
-            networkMonitor
+            networkMonitor,
+            StudentSyncProgress()
         )
     }
 }
@@ -277,13 +305,15 @@ private class FakeSettingsRepository : SettingsRepository {
     override suspend fun setAgendaNotificationsEnabled(enabled: Boolean) = Unit
     override suspend fun setProjectNotificationsEnabled(enabled: Boolean) = Unit
     override suspend fun setDocumentNotificationsEnabled(enabled: Boolean) = Unit
+    override suspend fun updateDisplay(transform: (DisplayOptions) -> DisplayOptions) = Unit
     override suspend fun setThemeMode(themeMode: com.elg.studly.domain.model.ThemeMode) = Unit
     override suspend fun setDynamicColorEnabled(enabled: Boolean) = Unit
     override suspend fun setAgendaColorMode(mode: com.elg.studly.domain.model.AgendaColorMode) = Unit
     override suspend fun setRefreshInterval(feature: SyncFeature, minutes: Int) = Unit
     override suspend fun setClassReminderLeadMinutes(minutes: Int) = Unit
     override suspend fun setDeadlineReminderLeadMinutes(minutes: Int) = Unit
-    override suspend fun lastFetchedAt(feature: SyncFeature): Instant? = null
+    val fetched = mutableMapOf<SyncFeature, Instant>()
+    override suspend fun lastFetchedAt(feature: SyncFeature): Instant? = fetched[feature]
     override suspend fun markFeatureFetched(feature: SyncFeature) = Unit
     override suspend fun markSynced() = Unit
     override suspend fun clearSyncMetadata() = Unit

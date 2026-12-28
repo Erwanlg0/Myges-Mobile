@@ -2,11 +2,6 @@ package com.elg.studly.adapters.secondary.api
 
 import com.elg.studly.domain.model.DirectoryPerson
 import com.elg.studly.domain.model.DirectoryRole
-import okhttp3.FormBody
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import javax.inject.Inject
-import javax.inject.Singleton
 
 data class ScrapedDirectoryOption(
     val id: String,
@@ -20,59 +15,7 @@ data class ScrapedDirectoryResult(
     val viewState: String?
 )
 
-@Singleton
-class MyGesWebScraper @Inject constructor(
-    private val okHttpClient: OkHttpClient
-) {
-    suspend fun fetchDirectoryPage(webCookie: String? = null): ScrapedDirectoryResult? {
-        val requestBuilder = Request.Builder()
-            .url("https://myges.fr/student/student-directory")
-            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-
-        if (!webCookie.isNullOrBlank()) {
-            requestBuilder.header("Cookie", webCookie)
-        }
-
-        val response = runCatching { okHttpClient.newCall(requestBuilder.build()).execute() }.getOrNull() ?: return null
-        if (!response.isSuccessful) return null
-        val html = response.body?.string() ?: return null
-        return parseInitialPage(html)
-    }
-
-    suspend fun fetchGroupStudents(
-        groupId: String,
-        viewState: String,
-        webCookie: String? = null
-    ): List<DirectoryPerson> {
-        val formBody = FormBody.Builder()
-            .add("javax.faces.partial.ajax", "true")
-            .add("javax.faces.source", "puidOptions")
-            .add("javax.faces.partial.execute", "puidOptions")
-            .add("javax.faces.partial.render", "studentDirectoryWidget:studentDirectoryDataGrid")
-            .add("javax.faces.behavior.event", "valueChange")
-            .add("javax.faces.partial.event", "change")
-            .add("studentDirectoryForm", "studentDirectoryForm")
-            .add("puidOptions", groupId)
-            .add("javax.faces.ViewState", viewState)
-            .build()
-
-        val requestBuilder = Request.Builder()
-            .url("https://myges.fr/student/student-directory")
-            .post(formBody)
-            .header("Accept", "application/xml, text/xml, */*; q=0.01")
-            .header("X-Requested-With", "XMLHttpRequest")
-            .header("Faces-Request", "partial/ajax")
-
-        if (!webCookie.isNullOrBlank()) {
-            requestBuilder.header("Cookie", webCookie)
-        }
-
-        val response = runCatching { okHttpClient.newCall(requestBuilder.build()).execute() }.getOrNull() ?: return emptyList()
-        if (!response.isSuccessful) return emptyList()
-        val xml = response.body?.string() ?: return emptyList()
-        return parseStudentsFromHtml(xml)
-    }
-
+class MyGesWebScraper {
     internal fun parseInitialPage(html: String): ScrapedDirectoryResult {
         val periods = PERIOD_REGEX.findAll(html).map { match ->
             ScrapedDirectoryOption(id = match.groupValues[1], label = match.groupValues[2].trim())

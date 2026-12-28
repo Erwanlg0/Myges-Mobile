@@ -2,6 +2,7 @@ package com.elg.studly.adapters.secondary.storage
 
 import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -24,6 +25,26 @@ class StudentDaoTest {
     @After
     fun tearDown() {
         database.close()
+    }
+
+    @Test
+    fun dashboardAndAgendaWindowRespectTimeBoundaries() = runBlocking {
+        val past = agenda("past", "A")
+        val ongoing = agenda("ongoing", "B").copy(startsAtEpochMillis = 2L, endsAtEpochMillis = 5L)
+        val future = agenda("future", "C").copy(startsAtEpochMillis = 6L, endsAtEpochMillis = 9L)
+        dao.syncAgenda(listOf(future, ongoing, past))
+        dao.syncAbsences(listOf(absence("latest", "A").copy(startsAtEpochMillis = 2L), absence("old", "B")))
+
+        assertEquals(ongoing, dao.observeNextEvent(2L).first())
+        assertEquals(future, dao.observeNextEvent(5L).first())
+        assertEquals(null, dao.observeNextEvent(9L).first())
+        assertEquals("latest", dao.observeLatestAbsence().first()?.id)
+        assertEquals(setOf(ongoing, future), dao.agendaWindow(5L, 6L).toSet())
+        val group = ProjectGroupEntity("selected", "group", "Group", "Student", true)
+        dao.upsertProjectGroups(listOf(group, group.copy(projectId = "other")))
+        assertEquals(listOf(group), dao.observeGroupsForProjects(listOf("selected")).first())
+        dao.clearAll()
+        assertEquals(null, dao.observeLatestAbsence().first())
     }
 
     @Test

@@ -15,7 +15,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,6 +44,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
@@ -57,11 +62,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.core.os.LocaleListCompat
 import androidx.core.content.ContextCompat
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.compose.NavHost
@@ -170,6 +178,7 @@ private fun StudentRoute(
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
     val studentViewModel: StudentViewModel = hiltViewModel()
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { studentViewModel.onForeground() }
     val settingsViewModel: SettingsViewModel = hiltViewModel()
     var pendingDocumentSave by remember { mutableStateOf<DocumentOpenRequest?>(null) }
     val saveDocument: (DocumentOpenRequest) -> Unit = { request ->
@@ -188,7 +197,7 @@ private fun StudentRoute(
         else if (request != null) studentViewModel.reportOpenDocumentFailure()
     }
     val requestDocumentSave: (DocumentOpenRequest) -> Unit = { request ->
-        if (Build.VERSION.SDK_INT in Build.VERSION_CODES.O..Build.VERSION_CODES.P &&
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
         ) {
             pendingDocumentSave = request
@@ -267,7 +276,7 @@ private fun StudentRoute(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         if (maxWidth >= 840.dp) {
             Row(modifier = Modifier.fillMaxSize()) {
-                NavigationRail {
+                NavigationRail(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     destinations.forEach { destination ->
                         NavigationRailItem(
                             selected = selectedDestination.route == destination.route,
@@ -291,7 +300,7 @@ private fun StudentRoute(
             ModalNavigationDrawer(
                 drawerState = drawerState,
                 drawerContent = {
-                    ModalDrawerSheet {
+                    StudentDrawerSheet {
                         dashboardState.data?.profile?.let { profile ->
                             StudentAvatar(
                                 avatarUrl = profile.avatarUrl,
@@ -348,6 +357,13 @@ private fun androidx.navigation.NavHostController.navigateTo(route: String) {
     }
 }
 
+@Composable
+internal fun StudentDrawerSheet(content: @Composable ColumnScope.() -> Unit) {
+    ModalDrawerSheet(modifier = Modifier.fillMaxHeight().testTag("student-drawer")) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp), content = content)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun StudentScaffold(
@@ -394,9 +410,9 @@ private fun StudentScaffold(
             }
             composable("courses") { CoursesScreen(studentViewModel) }
             composable("projects?id={id}") { backStackEntry ->
-                ProjectsScreen(studentViewModel, highlightedProjectId = backStackEntry.arguments?.getString("id"))
+                ProjectsScreen(studentViewModel, settingsViewModel, highlightedProjectId = backStackEntry.arguments?.getString("id"))
             }
-            composable("practicals") { PracticalsScreen(studentViewModel) }
+            composable("practicals") { PracticalsScreen(studentViewModel, settingsViewModel) }
             composable("documents?id={id}") { backStackEntry ->
                 DocumentsScreen(studentViewModel, highlightedDocumentId = backStackEntry.arguments?.getString("id"))
             }
@@ -407,7 +423,7 @@ private fun StudentScaffold(
                 )
             }
             composable("directory") { DirectoryScreen(studentViewModel) }
-            composable("events") { EventsScreen(studentViewModel) }
+            composable("events") { EventsScreen(studentViewModel, settingsViewModel) }
             composable("notifications") { NotificationsScreen(studentViewModel) }
             composable("settings") { SettingsScreen(settingsViewModel, studentViewModel) }
         }

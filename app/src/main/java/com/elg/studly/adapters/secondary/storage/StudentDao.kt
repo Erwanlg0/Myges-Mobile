@@ -15,11 +15,17 @@ abstract class StudentDao {
     @Query("SELECT * FROM agenda_events ORDER BY startsAtEpochMillis ASC")
     abstract fun observeAgenda(): Flow<List<AgendaEventEntity>>
 
+    @Query("SELECT * FROM agenda_events WHERE endsAtEpochMillis > :now ORDER BY startsAtEpochMillis ASC LIMIT 1")
+    abstract fun observeNextEvent(now: Long): Flow<AgendaEventEntity?>
+
     @Query("SELECT * FROM grades ORDER BY dateIso DESC, courseName ASC")
     abstract fun observeGrades(): Flow<List<GradeEntity>>
 
     @Query("SELECT * FROM absences ORDER BY startsAtEpochMillis DESC")
     abstract fun observeAbsences(): Flow<List<AbsenceEntity>>
+
+    @Query("SELECT * FROM absences ORDER BY startsAtEpochMillis DESC LIMIT 1")
+    abstract fun observeLatestAbsence(): Flow<AbsenceEntity?>
 
     @Query("SELECT * FROM courses ORDER BY name ASC")
     abstract fun observeCourses(): Flow<List<CourseEntity>>
@@ -32,6 +38,9 @@ abstract class StudentDao {
 
     @Query("SELECT * FROM project_groups ORDER BY name ASC")
     abstract fun observeProjectGroups(): Flow<List<ProjectGroupEntity>>
+
+    @Query("SELECT * FROM project_groups WHERE projectId IN (:ids) ORDER BY name ASC")
+    abstract fun observeGroupsForProjects(ids: List<String>): Flow<List<ProjectGroupEntity>>
 
     @Query("SELECT * FROM practicals ORDER BY startsAtEpochMillis ASC, name ASC")
     abstract fun observePracticals(): Flow<List<PracticalEntity>>
@@ -71,6 +80,9 @@ abstract class StudentDao {
 
     @Query("SELECT * FROM agenda_events")
     abstract suspend fun agenda(): List<AgendaEventEntity>
+
+    @Query("SELECT * FROM agenda_events WHERE endsAtEpochMillis >= :start AND startsAtEpochMillis <= :end")
+    abstract suspend fun agendaWindow(start: Long, end: Long): List<AgendaEventEntity>
 
     @Query("SELECT * FROM grades")
     abstract suspend fun grades(): List<GradeEntity>
@@ -242,12 +254,7 @@ abstract class StudentDao {
         agenda: List<AgendaEventEntity>,
         startEpochMillis: Long,
         endEpochMillis: Long
-    ) = replaceAgenda(
-        agenda,
-        this.agenda().filter { event ->
-            event.endsAtEpochMillis >= startEpochMillis && event.startsAtEpochMillis <= endEpochMillis
-        }
-    )
+    ) = replaceAgenda(agenda, agendaWindow(startEpochMillis, endEpochMillis))
 
     @Transaction
     open suspend fun syncGrades(grades: List<GradeEntity>) = replaceGrades(grades)
@@ -316,7 +323,8 @@ abstract class StudentDao {
     }
 
     private suspend fun replaceGrades(incoming: List<GradeEntity>) {
-        val existingGrades = grades().associateBy { it.id }
+        val current = grades()
+        val existingGrades = current.associateBy { it.id }
         val adjustedIncoming = incoming.map { grade ->
             if (grade.value == null && grade.gradeLetter == "F") {
                 val existing = existingGrades[grade.id]
@@ -330,7 +338,7 @@ abstract class StudentDao {
                 grade
             }
         }
-        val plan = entitySyncPlan(grades(), adjustedIncoming, GradeEntity::id)
+        val plan = entitySyncPlan(current, adjustedIncoming, GradeEntity::id, existingGrades)
         if (plan.deletes.isNotEmpty()) deleteGrades(plan.deletes)
         if (plan.upserts.isNotEmpty()) upsertGrades(plan.upserts)
     }
