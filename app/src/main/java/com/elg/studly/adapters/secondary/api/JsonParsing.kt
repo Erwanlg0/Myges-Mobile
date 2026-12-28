@@ -286,6 +286,8 @@ fun JsonElement.toGrades(year: String? = null): List<Grade> {
     }
 }
 
+private val SEMESTER_DIGIT_REGEX = Regex("\\d")
+
 fun JsonElement.toAbsences(year: String? = null, availablePeriods: List<String> = emptyList()): List<Absence> {
     return arrayOrNested("absences", "items", "data").mapNotNull { element ->
         val root = element.objectOrData()
@@ -301,7 +303,8 @@ fun JsonElement.toAbsences(year: String? = null, availablePeriods: List<String> 
             ?: if (month >= 9) startsAtLdt.year else startsAtLdt.year - 1
         val yearLabel = "$startYearNum-${startYearNum + 1}"
 
-        val semesterNumber = Regex("\\d").find(root.text("trimester_name", "semester").orEmpty())?.value?.toIntOrNull()
+        val semesterNumber = SEMESTER_DIGIT_REGEX.find(root.text("trimester_name", "semester").orEmpty())
+            ?.value?.toIntOrNull()
             ?: root.number("trimester")?.toInt()?.rem(10)?.takeIf { it in 1..2 }
             ?: if (month in 2..8) 2 else 1
         val targetSemesterName = "Semestre $semesterNumber"
@@ -915,7 +918,16 @@ private fun JsonObject.namedLinkHref(key: String): String? {
         ?: linkHref(key)
 }
 
-private val HTML_TAG_REGEX = Regex("<[^>]+>")
+private object HtmlPatterns {
+    val lineBreak = Regex("(?i)<br\\s*/?>")
+    val blockEnd = Regex("(?i)</(p|div|h[1-6]|li)>")
+    val tag = Regex("<[^>]+>")
+    val entity = Regex("&(#x?[0-9a-fA-F]+|[a-zA-Z]+);")
+    val horizontalWhitespace = Regex("[ \\t]+")
+    val paddedNewline = Regex(" *\\n *")
+    val excessNewlines = Regex("\\n{3,}")
+}
+
 private val NAMED_ENTITIES = mapOf(
     "nbsp" to " ", "amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'",
     "rsquo" to "’", "lsquo" to "‘", "ldquo" to "“", "rdquo" to "”", "hellip" to "…",
@@ -928,10 +940,10 @@ private val NAMED_ENTITIES = mapOf(
 
 
 internal fun String.htmlToPlainText(): String {
-    val withBreaks = replace(Regex("(?i)<br\\s*/?>"), "\n")
-        .replace(Regex("(?i)</(p|div|h[1-6]|li)>"), "\n")
-    val stripped = withBreaks.replace(HTML_TAG_REGEX, "")
-    val decoded = Regex("&(#x?[0-9a-fA-F]+|[a-zA-Z]+);").replace(stripped) { match ->
+    val withBreaks = replace(HtmlPatterns.lineBreak, "\n")
+        .replace(HtmlPatterns.blockEnd, "\n")
+    val stripped = withBreaks.replace(HtmlPatterns.tag, "")
+    val decoded = HtmlPatterns.entity.replace(stripped) { match ->
         val entity = match.groupValues[1]
         when {
             entity.startsWith("#x") || entity.startsWith("#X") ->
@@ -946,9 +958,9 @@ internal fun String.htmlToPlainText(): String {
         }
     }
     return decoded
-        .replace(Regex("[ \\t]+"), " ")
-        .replace(Regex(" *\\n *"), "\n")
-        .replace(Regex("\\n{3,}"), "\n\n")
+        .replace(HtmlPatterns.horizontalWhitespace, " ")
+        .replace(HtmlPatterns.paddedNewline, "\n")
+        .replace(HtmlPatterns.excessNewlines, "\n\n")
         .trim()
 }
 
@@ -1038,11 +1050,13 @@ private fun JsonObject.toGrade(
     ).let { if (it.isToeicExcluded()) it.copy(scale = 990.0) else it }
 }
 
+private val DATE_WHITESPACE_REGEX = Regex("\\s+")
+
 private fun parseInstant(value: JsonElement?): Instant? {
     if (value == null || value is JsonNull) return null
     val primitive = value as? JsonPrimitive ?: return null
     primitive.contentOrNull?.let { text ->
-        val cleanText = text.trim().replace(Regex("\\s+"), " ")
+        val cleanText = text.trim().replace(DATE_WHITESPACE_REGEX, " ")
         cleanText.toLongOrNull()?.let { number ->
             return if (number > 9999999999L) Instant.ofEpochMilli(number) else Instant.ofEpochSecond(number)
         }
