@@ -1140,6 +1140,42 @@ class JsonParsingTest {
     }
 
     @Test
+    fun absencesNormalizeDateWhitespaceAndResolveEachSemesterIndependently() {
+        val absences = json.parseToJsonElement(
+            """
+            [
+              {"startsAt":" 12/06/2026\t 08h30 ", "semester":"S1 / 2", "year":2025},
+              {"startsAt":"12/01/2026\n 09:45", "semester":"sans numéro", "trimester":12, "year":2025},
+              {"startsAt":"invalide", "semester":"S1"}
+            ]
+            """.trimIndent()
+        ).toAbsences()
+
+        val zone = java.time.ZoneId.systemDefault()
+        assertEquals(
+            listOf("2026-06-12T08:30", "2026-01-12T09:45").map {
+                java.time.LocalDateTime.parse(it).atZone(zone).toInstant()
+            },
+            absences.map { it.startsAt }
+        )
+        assertEquals(listOf("2025-2026 - Semestre 1", "2025-2026 - Semestre 2"), absences.map { it.period })
+    }
+
+    @Test
+    fun newsNormalizeMixedCaseHtmlBreaksAndEntitiesAcrossItems() {
+        val news = json.parseToJsonElement(
+            """
+            [
+              {"html":"<H2> A\t B </H2> <DIV>&#x43; <Br /> &#68;</DiV><BR><br/>E"},
+              {"html":"<li>F</LI> G &amp; H <b>!</b>"}
+            ]
+            """.trimIndent()
+        ).toNews()
+
+        assertEquals(listOf("A B\nC\nD\n\nE", "F\nG & H !"), news.map { it.body })
+    }
+
+    @Test
     fun htmlTextKeepsInvalidEntitiesAndNormalizesWhitespace() {
         assertEquals("A\nB & &#xZZ; &#999999999999; &unknown;", "<p>A</p><div>B&nbsp;&amp; &#xZZ; &#999999999999; &unknown;</div>".htmlToPlainText())
         assertEquals("&#x110000; &#1114112;", "&#x110000; &#1114112;".htmlToPlainText())
