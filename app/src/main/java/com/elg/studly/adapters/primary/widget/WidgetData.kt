@@ -4,6 +4,11 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import com.elg.studly.application.ports.StudentDataRepository
+import com.elg.studly.domain.model.Absence
+import com.elg.studly.domain.model.AgendaEvent
+import com.elg.studly.domain.model.Grade
+import com.elg.studly.domain.model.NewsItem
+import com.elg.studly.domain.model.Project
 import com.elg.studly.domain.model.toGradeSummary
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -51,33 +56,59 @@ object WidgetData {
             .fromApplication(context.applicationContext, WidgetEntryPoint::class.java)
             .studentDataRepository()
 
-    suspend fun load(context: Context): WidgetSnapshot {
-        val repository = repository(context)
+    suspend fun load(context: Context): WidgetSnapshot = load(repository(context), null)
 
-        val dashboard = repository.observeDashboard().first()
-        val grades = repository.observeGrades().first()
-        val absences = repository.observeAbsences().first()
-        val news = repository.observeNews().first()
+    internal suspend fun load(context: Context, provider: Class<out BaseStudlyWidget>): WidgetSnapshot =
+        load(repository(context), provider)
+
+    internal suspend fun load(
+        repository: StudentDataRepository,
+        provider: Class<out BaseStudlyWidget>?
+    ): WidgetSnapshot = when (provider) {
+        NextCourseWidget::class.java -> snapshot(event = repository.observeDashboard().first().nextEvent)
+        DeadlineWidget::class.java -> snapshot(
+            project = repository.observeDashboard().first().dueProjects.firstOrNull()
+        )
+        AverageWidget::class.java -> snapshot(grades = repository.observeGrades().first())
+        AbsencesWidget::class.java -> snapshot(absences = repository.observeAbsences().first())
+        NewsWidget::class.java -> snapshot(news = repository.observeNews().first())
+        else -> {
+            val dashboard = repository.observeDashboard().first()
+            val full = provider != SummaryWidget::class.java
+            snapshot(
+                event = dashboard.nextEvent,
+                project = dashboard.dueProjects.firstOrNull(),
+                grades = repository.observeGrades().first(),
+                absences = if (full) repository.observeAbsences().first() else null,
+                news = if (full) repository.observeNews().first() else null
+            )
+        }
+    }
+
+    private fun snapshot(
+        event: AgendaEvent? = null,
+        project: Project? = null,
+        grades: List<Grade>? = null,
+        absences: List<Absence>? = null,
+        news: List<NewsItem>? = null
+    ): WidgetSnapshot {
         val zone = ZoneId.systemDefault()
         val now = Instant.now()
 
-        val latestNews = news.maxByOrNull { it.publishedAt ?: Instant.MIN }
-
-        val event = dashboard.nextEvent
+        val latestNews = news?.maxByOrNull { it.publishedAt ?: Instant.MIN }
         val currentPeriod = grades
-            .mapNotNull { it.period?.takeIf(String::isNotBlank) }
-            .maxByOrNull(::periodRank)
+            ?.mapNotNull { it.period?.takeIf(String::isNotBlank) }
+            ?.maxByOrNull(::periodRank)
         val periodGrades = if (currentPeriod != null) grades.filter { it.period == currentPeriod } else grades
-        val summary = periodGrades.toGradeSummary()
+        val summary = periodGrades?.toGradeSummary()
 
         val latestAbsencePeriod = absences
-            .mapNotNull { it.period?.takeIf(String::isNotBlank) }
-            .maxByOrNull(::periodRank)
+            ?.mapNotNull { it.period?.takeIf(String::isNotBlank) }
+            ?.maxByOrNull(::periodRank)
         val periodAbsences = if (latestAbsencePeriod != null) {
             absences.filter { it.period == latestAbsencePeriod }
         } else absences
 
-        val project = dashboard.dueProjects.firstOrNull()
         val deadline = project?.let { p ->
             listOfNotNull(
                 p.deadline?.takeIf { it.isAfter(now) },
@@ -90,11 +121,11 @@ object WidgetData {
             nextCourseWhen = event?.startsAt?.atZone(zone)?.format(formatter("EEE dd/MM HH:mm")),
             nextCourseRoom = event?.room?.takeIf(String::isNotBlank),
             averageLabel = currentPeriod,
-            averageValue = summary.weightedAverage?.let { String.format(Locale.getDefault(), "%.2f", it) },
-            gradedCount = summary.gradedCount,
+            averageValue = summary?.weightedAverage?.let { String.format(Locale.getDefault(), "%.2f", it) },
+            gradedCount = summary?.gradedCount ?: 0,
             deadlineTitle = project?.name?.takeIf(String::isNotBlank),
             deadlineWhen = deadline?.atZone(zone)?.format(formatter("dd/MM HH:mm")),
-            unjustifiedAbsences = periodAbsences.count { !it.justified },
+            unjustifiedAbsences = periodAbsences?.count { !it.justified } ?: 0,
             newsTitle = latestNews?.title?.takeIf(String::isNotBlank),
             newsWhen = latestNews?.publishedAt?.atZone(zone)?.format(formatter("dd/MM"))
         )

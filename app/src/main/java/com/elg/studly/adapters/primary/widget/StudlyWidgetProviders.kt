@@ -22,7 +22,8 @@ abstract class BaseStudlyWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
-            val snapshot = runCatching { WidgetData.load(context) }.getOrDefault(WidgetData.EMPTY)
+            val snapshot = runCatching { WidgetData.load(context, this@BaseStudlyWidget.javaClass) }
+                .getOrDefault(WidgetData.EMPTY)
             try {
                 ids.forEach { id ->
                     val views = RemoteViews(context.packageName, layout())
